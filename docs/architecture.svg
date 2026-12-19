@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 884" width="1320" height="884" role="img" aria-labelledby="t d">
+<title id="t">allpath-relay: one request through four layers</title>
+<desc id="d">Four layers drawn as columns on a ledger page. Layer 1 is the human. Layer 2 is the entry point: an assistant in a vendor cloud that files requests and reads results back but never approves. Layer 3 is the control plane on an always-on machine: an SSH gate, triage, a ledger and a vault of rules, sandboxed and without network. Layer 4 is execution on another machine: a worker pulls one task through its own restricted key and starts an unmodified vendor agent such as Claude Code. A numbered path shows the eight steps of one request and a list underneath says how each step is carried. The human acts in three places: talking to the assistant, deciding and approving from a terminal with their own key, and pasting hand-off cards into a research chat.</desc>
+<defs><marker id="p" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0.5 L10,5 L0,9.5 z" fill="#1F4FA3"/></marker><marker id="k" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0.5 L10,5 L0,9.5 z" fill="#1B2A28"/></marker></defs>
+<rect width="1320" height="884" rx="10" fill="#F2F6EC"/>
+<line x1="24" y1="196" x2="1296" y2="196" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="228" x2="1296" y2="228" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="260" x2="1296" y2="260" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="292" x2="1296" y2="292" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="324" x2="1296" y2="324" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="356" x2="1296" y2="356" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="388" x2="1296" y2="388" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="420" x2="1296" y2="420" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="452" x2="1296" y2="452" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="484" x2="1296" y2="484" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="516" x2="1296" y2="516" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="548" x2="1296" y2="548" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="580" x2="1296" y2="580" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="612" x2="1296" y2="612" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="644" x2="1296" y2="644" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="24" y1="676" x2="1296" y2="676" stroke="#DCE6D6" stroke-width="1"/>
+<line x1="188" y1="70" x2="188" y2="706" stroke="#C4574A" stroke-width="1"/>
+<line x1="192" y1="70" x2="192" y2="706" stroke="#C4574A" stroke-width="1"/>
+<line x1="478" y1="70" x2="478" y2="202" stroke="#C4574A" stroke-width="1"/>
+<line x1="482" y1="70" x2="482" y2="202" stroke="#C4574A" stroke-width="1"/>
+<line x1="478" y1="332" x2="478" y2="706" stroke="#C4574A" stroke-width="1"/>
+<line x1="482" y1="332" x2="482" y2="706" stroke="#C4574A" stroke-width="1"/>
+<line x1="918" y1="70" x2="918" y2="202" stroke="#C4574A" stroke-width="1"/>
+<line x1="922" y1="70" x2="922" y2="202" stroke="#C4574A" stroke-width="1"/>
+<line x1="918" y1="332" x2="918" y2="706" stroke="#C4574A" stroke-width="1"/>
+<line x1="922" y1="332" x2="922" y2="706" stroke="#C4574A" stroke-width="1"/>
+<text x="32" y="48" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="27" fill="#1B2A28" text-anchor="start" font-weight="700">One request through four layers</text>
+<rect x="828" y="31" width="30" height="18" rx="3" fill="#E2EAF9" stroke="#1F4FA3" stroke-width="1.5"/>
+<text x="866" y="45" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">an agent that does the work</text>
+<rect x="1098" y="31" width="30" height="18" rx="3" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1136" y="45" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">designed, not yet run</text>
+<text x="36" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#B3392C" text-anchor="start" font-weight="600">Layer 1</text>
+<text x="36" y="111" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="start" font-weight="700">Human</text>
+<text x="36" y="131" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">you: speak, decide,</text>
+<text x="36" y="148" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">approve</text>
+<text x="206" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#B3392C" text-anchor="start" font-weight="600">Layer 2</text>
+<text x="206" y="111" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="start" font-weight="700">Entry point</text>
+<text x="206" y="131" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">an assistant in a vendor's cloud;</text>
+<text x="206" y="148" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">files, asks, reads back, never approves</text>
+<text x="496" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#B3392C" text-anchor="start" font-weight="600">Layer 3</text>
+<text x="496" y="111" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="start" font-weight="700">Control plane</text>
+<text x="496" y="131" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">your always-on machine: the ledger and your rules;</text>
+<text x="496" y="148" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">sandboxed, no network, runs no agent</text>
+<text x="936" y="88" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#B3392C" text-anchor="start" font-weight="600">Layer 4</text>
+<text x="936" y="111" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="start" font-weight="700">Execution</text>
+<text x="936" y="131" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">another machine of yours: vendor agents,</text>
+<text x="936" y="148" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#55645F" text-anchor="start" font-style="italic">unmodified; pulls its work, nothing reaches in</text>
+<line x1="24" y1="164" x2="1296" y2="164" stroke="#1B2A28" stroke-width="1"/>
+<line x1="24" y1="168" x2="1296" y2="168" stroke="#1B2A28" stroke-width="1"/>
+<path d="M620,328 L620,414" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)" marker-start="url(#k)"/>
+<path d="M760,414 L760,328" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)"/>
+<path d="M710,328 L710,590 L166,590" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)" marker-start="url(#k)"/>
+<path d="M101,328 L101,560" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M101,620 L101,671 L230,671" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)" marker-start="url(#k)"/>
+<path d="M1110,328 L1110,382" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M1015,382 L1252,382" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M1015,382 L1015,420" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)"/>
+<path d="M1142,382 L1142,420" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)"/>
+<path d="M1252,382 L1252,420" fill="none" stroke="#1B2A28" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#k)"/>
+<rect x="36" y="206" width="130" height="122" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<circle cx="101" cy="236" r="10" fill="none" stroke="#1B2A28" stroke-width="2"/>
+<path d="M81,272 a20,19 0 0 1 40,0" fill="none" stroke="#1B2A28" stroke-width="2" stroke-linecap="round"/>
+<text x="101" y="299" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="middle" font-weight="700">You</text>
+<text x="101" y="317" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">say it once</text>
+<rect x="36" y="560" width="130" height="60" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="101" y="586" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="16" fill="#1B2A28" text-anchor="middle" font-weight="700">Your terminal</text>
+<text x="101" y="605" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">your own key</text>
+<rect x="240" y="206" width="140" height="122" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="310" y="262" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="middle" font-weight="700">Assistant</text>
+<text x="310" y="284" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">voice or chat</text>
+<rect x="232" y="644" width="196" height="56" rx="4" fill="#E2EAF9" stroke="#1F4FA3" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="330" y="668" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="16" fill="#1B2A28" text-anchor="middle" font-weight="700">Research chat</text>
+<text x="330" y="687" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">works from a card you paste</text>
+<rect x="580" y="206" width="220" height="122" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="622" y="236" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="start" font-weight="700">Triage</text>
+<text x="598" y="264" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start">records the request in the ledger,</text>
+<text x="598" y="283" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start">picks project, agent and tier,</text>
+<text x="598" y="302" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start">holds whatever needs you</text>
+<rect x="540" y="414" width="160" height="66" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="620" y="442" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="17" fill="#1B2A28" text-anchor="middle" font-weight="700">Ledger</text>
+<text x="620" y="462" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">hash-chained event log</text>
+<rect x="720" y="414" width="160" height="66" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="800" y="442" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="17" fill="#1B2A28" text-anchor="middle" font-weight="700">Vault</text>
+<text x="800" y="462" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">your rules, as Markdown</text>
+<rect x="1020" y="206" width="180" height="122" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="1110" y="262" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" fill="#1B2A28" text-anchor="middle" font-weight="700">Worker</text>
+<text x="1110" y="284" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">starts one agent, then reports</text>
+<rect x="950" y="420" width="130" height="48" rx="4" fill="#E2EAF9" stroke="#1F4FA3" stroke-width="1.5"/>
+<text x="1015" y="449" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="15" fill="#1B2A28" text-anchor="middle" font-weight="700">Claude Code</text>
+<rect x="1092" y="420" width="100" height="48" rx="4" fill="#E2EAF9" stroke="#1F4FA3" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="1142" y="449" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="15" fill="#1B2A28" text-anchor="middle" font-weight="700">Codex CLI</text>
+<rect x="1204" y="420" width="96" height="48" rx="4" fill="#FCFDF9" stroke="#1B2A28" stroke-width="1.5"/>
+<text x="1252" y="449" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="15" fill="#1B2A28" text-anchor="middle" font-weight="700">Stand-in</text>
+<text x="1071" y="488" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">the agents that do the work</text>
+<text x="1252" y="488" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">for tests</text>
+<rect x="467" y="202" width="26" height="130" rx="3" fill="#1B2A28"/>
+<rect x="408" y="340" width="144" height="40" fill="#F2F6EC"/>
+<text x="480" y="356" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="middle" font-weight="700">assistant's key</text>
+<text x="480" y="373" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">six commands</text>
+<rect x="446" y="180" width="68" height="18" fill="#F2F6EC"/>
+<text x="480" y="194" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="middle" font-weight="700">SSH gate</text>
+<rect x="907" y="202" width="26" height="130" rx="3" fill="#1B2A28"/>
+<rect x="848" y="340" width="144" height="40" fill="#F2F6EC"/>
+<text x="920" y="356" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="middle" font-weight="700">worker's key</text>
+<text x="920" y="373" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="12.5" fill="#55645F" text-anchor="middle" font-style="italic">two commands, pull only</text>
+<rect x="886" y="180" width="68" height="18" fill="#F2F6EC"/>
+<text x="920" y="194" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="middle" font-weight="700">SSH gate</text>
+<path d="M166,238 L238,238" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M380,238 L465,238" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M493,238 L578,238" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M800,238 L905,238" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M933,238 L1018,238" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M1020,296 L935,296" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M907,296 L802,296" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M580,296 L495,296" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M467,296 L382,296" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M240,296 L168,296" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round" marker-end="url(#p)"/>
+<path d="M1150,328 L1150,355" fill="none" stroke="#1F4FA3" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="203" cy="238" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="203" y="242.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">1</text>
+<text x="203" y="220" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="middle" font-style="italic">speaks</text>
+<circle cx="422" cy="238" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="422" y="242.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">2</text>
+<text x="422" y="220" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1B2A28" text-anchor="middle">submit</text>
+<circle cx="598" cy="231" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="598" y="235.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">3</text>
+<circle cx="852" cy="238" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="852" y="242.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">4</text>
+<text x="852" y="220" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1B2A28" text-anchor="middle">worker-next</text>
+<circle cx="1150" cy="355" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="1150" y="359.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">5</text>
+<text x="1168" y="360" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="start" font-style="italic">runs the agent</text>
+<circle cx="852" cy="296" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="852" y="300.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">6</text>
+<text x="852" y="323" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1B2A28" text-anchor="middle">worker-report</text>
+<circle cx="422" cy="296" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="422" y="300.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">7</text>
+<text x="422" y="323" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1B2A28" text-anchor="middle">digest</text>
+<circle cx="203" cy="296" r="11.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="203" y="300.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">8</text>
+<text x="203" y="323" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="middle" font-style="italic">reads back</text>
+<rect x="25" y="195" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="36" y="210.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">A</text>
+<rect x="25" y="549" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="36" y="564.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">B</text>
+<rect x="221" y="633" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="232" y="648.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">C</text>
+<g transform="rotate(-7 318 430)"><rect x="250" y="411" width="136" height="38" rx="4" fill="none" stroke="#B3392C" stroke-width="2.5"/><text x="318" y="437" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="19" font-weight="700" fill="#B3392C" text-anchor="middle" letter-spacing="2">REPORTED</text></g>
+<text x="318" y="480" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">each result says how far it was</text>
+<text x="318" y="497" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#55645F" text-anchor="middle" font-style="italic">checked: reported, reviewed, verified</text>
+<text x="206" y="580" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start" font-style="italic">over SSH, with your own key</text>
+<text x="206" y="610" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start" font-weight="700">never through the assistant</text>
+<text x="496" y="580" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" text-anchor="start" font-style="italic">decisions, approvals, rule changes</text>
+<text x="112" y="662" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13" fill="#1B2A28" text-anchor="start" font-style="italic">copy, paste</text>
+<line x1="24" y1="716" x2="1296" y2="716" stroke="#1B2A28" stroke-width="1"/>
+<line x1="24" y1="720" x2="1296" y2="720" stroke="#1B2A28" stroke-width="1"/>
+<text x="36" y="752" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="18" fill="#1B2A28" text-anchor="start" font-weight="700">How the parts talk</text>
+<circle cx="47" cy="777" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="47" y="781.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">1</text>
+<text x="68" y="782" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">You to the assistant: </tspan><tspan>voice or text, in its own app</tspan></text>
+<circle cx="47" cy="802" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="47" y="806.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">2</text>
+<text x="68" y="807" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Assistant to gate: </tspan><tspan>SSH, restricted key, </tspan><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5">submit</tspan></text>
+<circle cx="47" cy="827" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="47" y="831.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">3</text>
+<text x="68" y="832" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Inside triage: </tspan><tspan>one sandboxed process, SQLite and files</tspan></text>
+<circle cx="47" cy="852" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="47" y="856.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">4</text>
+<text x="68" y="857" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Worker to gate: </tspan><tspan>SSH, its own key, </tspan><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5">worker-next</tspan></text>
+<circle cx="481" cy="777" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="481" y="781.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">5</text>
+<text x="502" y="782" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Worker to agent: </tspan><tspan>starts the vendor's CLI; brief in, summary out</tspan></text>
+<circle cx="481" cy="802" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="481" y="806.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">6</text>
+<text x="502" y="807" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Worker to gate: </tspan><tspan>SSH; </tspan><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5">worker-report</tspan><tspan> carries the summary</tspan></text>
+<circle cx="481" cy="827" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="481" y="831.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">7</text>
+<text x="502" y="832" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Assistant to gate: </tspan><tspan>SSH; </tspan><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5">digest</tspan><tspan>, with labels; pull only</tspan></text>
+<circle cx="481" cy="852" r="10.5" fill="#1F4FA3" stroke="#F2F6EC" stroke-width="3"/>
+<text x="481" y="856.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">8</text>
+<text x="502" y="857" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Assistant to you: </tspan><tspan>voice or text</tspan></text>
+<text x="936" y="752" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="18" fill="#1B2A28" text-anchor="start" font-weight="700">Where the human acts</text>
+<rect x="936" y="766" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="947" y="781.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">A</text>
+<text x="968" y="782" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Talk to the assistant: </tspan><tspan>file a request, hear results</tspan></text>
+<rect x="936" y="791" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="947" y="806.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">B</text>
+<text x="968" y="807" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Your terminal: </tspan><tspan>decide, approve, confirm rules</tspan></text>
+<rect x="936" y="816" width="22" height="22" rx="5" fill="#B3392C" stroke="#F2F6EC" stroke-width="3"/>
+<text x="947" y="831.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" fill="#FFFFFF" text-anchor="middle" font-weight="700">C</text>
+<text x="968" y="832" font-family="'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif" font-size="13.5" fill="#1B2A28" xml:space="preserve"><tspan font-weight="700">Research chat: </tspan><tspan>paste the card, return the answer</tspan></text>
+</svg>

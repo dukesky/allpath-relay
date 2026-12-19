@@ -30,59 +30,21 @@ it was checked, and anything that needs your decision is waiting in one queue.
 
 A thin control plane, not an agent framework. The whole system in one picture:
 
-```mermaid
-flowchart TB
-  owner(["Owner"])
+![One request through four layers: the human, an assistant as entry point, a sandboxed control plane on an always-on machine, and execution on another machine](docs/architecture.svg)
 
-  subgraph entry["ENTRY POINT · vendor cloud · files, asks and reads back; never approves"]
-    assistant["Voice / chat assistant"]
-  end
+How to read it:
 
-  subgraph control["CONTROL PLANE · always-on machine · sandboxed, no network, runs no agent"]
-    direction TB
-    gate["SSH gate<br/>one restricted key per caller, fixed verbs"]
-    triage["Triage and dispatch<br/>project · executor · action tier R0–R3 · hold?"]
-    ledger[("Ledger<br/>SQLite, hash-chained event log")]
-    vault[("Vault<br/>typed Markdown rules and records,<br/>full-text index")]
-    gate --> triage
-    triage <--> ledger
-    vault -->|"rules and memory for the brief"| triage
-  end
-
-  subgraph exec["EXECUTION · a different machine · unmodified vendor clients"]
-    direction TB
-    worker["Worker<br/>pulls a brief, reports a result"]
-    standin["Stand-in executor<br/>does nothing, proves the path"]
-    claude["Claude Code"]
-    codex["Codex CLI"]
-    worker --> standin
-    worker --> claude
-    worker --> codex
-  end
-
-  subgraph manual["OWNER IN THE LOOP"]
-    chat["Research chat<br/>hand-off card, pasted by the owner"]
-    decide["Decisions and approvals<br/>on the owner's own channel"]
-  end
-
-  owner -->|"speaks"| assistant
-  assistant -->|"submit · answer"| gate
-  gate -->|"digest · status · inbox<br/>results labelled reported / reviewed / verified"| assistant
-  assistant -->|"reads back"| owner
-  worker -->|"worker-next, worker-report<br/>pull only, its own restricted key"| gate
-  triage -->|"hand-off card"| chat
-  triage -->|"tier R2–R3"| decide
-  owner --- chat
-  owner --- decide
-
-  classDef planned stroke-dasharray: 5 5
-  class codex,chat planned
-```
-
-Dashed boxes are designed and tested locally but have not yet been exercised on the author's machines. Claude
-Code has run through it once, with every tool removed (a text answer only); see
-[Verified and not verified](#verified-and-not-verified). Nothing reaches *into* the execution machine: the worker
-pulls. Nothing the assistant says can approve an action: approvals travel on a channel only the owner holds.
+- **Four layers, left to right.** The human; the entry point (an assistant in a vendor's cloud); the control
+  plane (gate, triage, ledger, vault) on a machine that is always on; execution (a worker and the agents it
+  starts) on a different machine.
+- **The blue line is one request.** Steps 1 to 8 are listed under the picture with how each one is carried:
+  voice or text at the ends, fixed commands over SSH with a restricted key in the middle, a local process
+  between the worker and the agent.
+- **Blue cards are the agents that do the work.** Everything else files, routes, records or reads back.
+- **Red letters are where the human acts:** talking to the assistant; deciding and approving from a terminal
+  with their own key, which never passes through the assistant; pasting a hand-off card into a research chat.
+- **Dashed means designed but not yet run** on the author's machines. Claude Code has run through it once with
+  every tool removed (a text answer only); see [Verified and not verified](#verified-and-not-verified).
 
 Principles the design ended up with, most of them after two independent reviews rejected the first draft:
 
