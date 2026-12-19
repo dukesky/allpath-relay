@@ -259,6 +259,10 @@ class ExecutionTests(Base):
         (repo / ".gitignore").write_text(".env\n", encoding="utf8")
         (repo / ".env").write_text("TOKEN=not-a-real-secret\n", encoding="utf8")
         os.symlink(str(repo / ".env"), str(repo / "link-out"))
+        (repo / "art.png").write_bytes(b"\x89PNG" + b"0" * 64)
+        (repo / "huge.txt").write_text("x" * 1_200_000, encoding="utf8")
+        (repo / "src").mkdir()
+        (repo / "src" / "a.py").write_text("print('hi')\n", encoding="utf8")
         git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "one"]):
             subprocess.run(git + args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -281,6 +285,10 @@ class ExecutionTests(Base):
         self.assertIn("tree=True", summary)
         self.assertNotIn(".env", summary)       # ignored files never reach the executor
         self.assertNotIn("link-out", summary)   # nor does a committed link that could point outside
+        self.assertIn("src", summary)
+        self.assertNotIn("art.png", summary)    # media and very large files are left out, and the copy says so
+        self.assertNotIn("huge.txt", summary)
+        self.assertIn("RELAY_VIEW.txt", summary)
         self.assertFalse((pathlib.Path(self.tmp) / "w2" / "tree").exists())  # the copy is removed afterwards
         self.assertTrue((repo / ".env").exists())
 

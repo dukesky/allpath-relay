@@ -33,7 +33,7 @@ flowchart LR
 | `relay/route.py` | Deterministic project routing (rules settled in the M0 triage tests). |
 | `relay/memory.py` | Vault of Markdown items plus a search index rebuilt from the files. Only `active` items steer or are shown to an executor; steering items always start `proposed` and only the owner activates them. |
 | `relay/store.py` | SQLite ledger, hash-chained event log. |
-| `relay/worker.py`, `relay/runner.py` | A worker on an agent-capable host pulls one task, runs the executor command from **its own** config, reports. Credential variables are removed from the executor's environment. When the worker's config names a repository for the task's project, the executor starts inside a throwaway copy of that repository's last commit (tracked files only, links removed), so ignored files such as `.env` are never in view. |
+| `relay/worker.py`, `relay/runner.py` | A worker on an agent-capable host pulls one task, runs the executor command from **its own** config, reports. Credential variables are removed from the executor's environment. When the worker's config names a repository for the task's project, the executor starts inside a throwaway copy of that repository's last commit (tracked text files only; links, media, archives and files over 1 MB are left out and listed in `RELAY_VIEW.txt`), so ignored files such as `.env` are never in view. |
 | `relay/cli.py` | The owner's command line (everything, including approving, memory and pause). |
 
 ## How a request is decided
