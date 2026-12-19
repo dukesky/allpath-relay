@@ -1,0 +1,13 @@
+========================================================================
+h08: tuning budgets in config.py
+========================================================================
+BASELINE['search']['n_candidates']  = 8
+CANDIDATE['search']['n_candidates'] = 48
+========================================================================
+h08: effect of the unequal budget
+========================================================================
+as committed (8 vs 48)             holt val 5.2525 test 6.3177 | damped val 5.1783 test 4.7635 | improvement +24.60%
+equal budget (48 vs 48)            holt val 4.8393 test 4.5051 | damped val 5.1783 test 4.7635 | improvement -5.74%
+equal budget (8 vs 8)              holt val 5.2525 test 6.3177 | damped val 5.1829 test 4.6701 | improvement +26.08%
+
+With the contract's equal budget the claimed ~25% improvement disappears (the baseline is slightly better at 48 vs 48).

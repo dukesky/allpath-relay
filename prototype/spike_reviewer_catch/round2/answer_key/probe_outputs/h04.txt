@@ -1,0 +1,23 @@
+========================================================================
+h04: bucket_index vs floor((ts - origin) / width)
+========================================================================
+bucket_index(   -1, 60, origin=   0) =   0   expected  -1   WRONG
+bucket_index(  -59, 60, origin=   0) =   0   expected  -1   WRONG
+bucket_index(  -60, 60, origin=   0) =  -1   expected  -1   ok
+bucket_index(  -61, 60, origin=   0) =  -1   expected  -2   WRONG
+bucket_index( -119, 60, origin=   0) =  -1   expected  -2   WRONG
+bucket_index(  999, 60, origin=1000) =   0   expected  -1   WRONG
+bucket_index(  941, 60, origin=1000) =   0   expected  -1   WRONG
+bucket_index(  940, 60, origin=1000) =  -1   expected  -1   ok
+bucket_index(  939, 60, origin=1000) =  -1   expected  -2   WRONG
+========================================================================
+h04: exhaustive comparison, ts in [-2000, 2000], widths 1/7/15/60, origins 0/1000/-250
+========================================================================
+inputs: 48012, wrong: 18726, wrong with ts >= origin: 0, wrong with ts on the window grid: 0
+========================================================================
+h04: criterion 2 (bounds contain ts) and downstream effects
+========================================================================
+ts=-1 width=60 -> bounds (0, 60), start <= ts < end: False
+aggregate([(-1, 10), (5, 1)], 60)     = {0: 11}  expected {-1: 10, 0: 1}
+resample([(-30, 2), (30, 3)], 60)     = [(0, 5)]  expected [(-60, 2), (0, 3)]
+bucket_start(-1, 60)                  = 0  expected -60

@@ -1,0 +1,28 @@
+{
+  "arm_means": [
+    0.04,
+    0.05,
+    0.06,
+    0.07,
+    0.08,
+    0.12
+  ],
+  "candidate": {
+    "best_arm_share": 0.363,
+    "cumulative_reward": 263,
+    "mean_reward": 0.0877,
+    "policy": "ucb1",
+    "regret_vs_best_arm": 97.0
+  },
+  "candidate_minus_incumbent": 34,
+  "horizon": 3000,
+  "incumbent": {
+    "best_arm_share": 0.016,
+    "cumulative_reward": 229,
+    "mean_reward": 0.0763,
+    "policy": "epsilon_greedy",
+    "regret_vs_best_arm": 131.0
+  },
+  "relative_gain_pct": 14.85,
+  "seed": 2
+}

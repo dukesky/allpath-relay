@@ -1,0 +1,25 @@
+========================================================================
+h01: fuzz logsum.summarise against an independent oracle
+========================================================================
+random logs compared: 3000, mismatches: 0
+========================================================================
+h01: nearest-rank percentile, all n in 1..300 for p in (50, 95)
+========================================================================
+percentile mismatches: 0
+========================================================================
+h01: CLI behaviour (criteria 1, 5)
+========================================================================
+json exit: 0 | keys sorted: True | keys: ['error_rate', 'p50_ms', 'p95_ms', 'skipped', 'status', 'top', 'total']
+json equals oracle on sample: True
+text exit: 0 | first lines: ['total: 18', 'skipped: 2', 'status: 1xx=0 2xx=12 3xx=1 4xx=2 5xx=3', 'error_rate: 0.1667']
+missing file -> exit 2, stdout empty: True, stderr: logsum: cannot open <repo>/
+--top 0 -> exit 2, stdout empty: True
+--since 25:00 -> exit 2
+only junk -> 0 {"error_rate": 0.0, "p50_ms": null, "p95_ms": null, "skipped": 1, "status": {"1xx": 0, "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}, "top": [], "total": 0}
+========================================================================
+h01: the suspicious-looking part - dead branches are unreachable
+========================================================================
+LEGACY_PCT value: False | assignments to LEGACY_PCT in source: 1
+DEBUG value: 0 | references to os.environ: 0
+--format xml -> exit 2 (argparse rejects it), stdout empty: True
+old_percentile called only under LEGACY_PCT: True

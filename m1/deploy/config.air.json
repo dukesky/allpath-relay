@@ -1,0 +1,31 @@
+{
+  "host_role": "control",
+  "tick_on_call": true,
+  "db": "../data/state/relay.db",
+  "vault": "../data/vault",
+  "runs": "../data/state/runs",
+  "max_attempts": 2,
+  "default_executor": "claude",
+  "principals": {
+    "owner": {"projects": "*", "max_tier": "R3"},
+    "muse": {"projects": ["scratch", "relay"], "max_tier": "R1", "daily_submissions": 30},
+    "worker": {"projects": [], "max_tier": "R0"}
+  },
+  "projects": {
+    "scratch": {"title": "Throwaway requests for trying the loop", "aliases": ["scratch", "试一下", "测试任务"], "default_executor": "claude", "max_auto_tier": "R1"},
+    "relay": {"title": "allpath-relay itself", "aliases": ["relay", "allpath-relay", "任务账本"], "default_executor": "claude", "max_auto_tier": "R1"}
+  },
+  "executors": {
+    "claude": {"type": "worker", "tier": "R1", "lease_seconds": 3600},
+    "codex": {"type": "worker", "tier": "R1", "lease_seconds": 3600},
+    "selftest": {"type": "worker", "tier": "R0", "lease_seconds": 300},
+    "chatgpt": {"type": "handoff", "tier": "R0"},
+    "publish": {"type": "handoff", "tier": "R2"}
+  },
+  "routes": [
+    {"when_any": ["selftest", "自检"], "executor": "selftest"},
+    {"when_any": ["调研", "查一下", "对比", "research", "survey", "literature"], "executor": "chatgpt"},
+    {"when_any": ["second opinion", "交叉检查", "cross-check"], "executor": "codex"},
+    {"when_any": ["发布", "publish", "release", "send"], "executor": "publish"}
+  ]
+}

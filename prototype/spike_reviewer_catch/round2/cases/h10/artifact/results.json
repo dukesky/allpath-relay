@@ -1,0 +1,21 @@
+{
+  "baseline_test_accuracy": 0.5,
+  "bias": -0.0006,
+  "final_train_loss": 0.007724,
+  "min_test_margin": 3.0974,
+  "n_test": 200,
+  "n_train": 400,
+  "test_accuracy": 1.0,
+  "test_confusion": {
+    "fn": 0,
+    "fp": 0,
+    "tn": 100,
+    "tp": 100
+  },
+  "test_errors": 0,
+  "train_accuracy": 1.0,
+  "weights": [
+    2.815,
+    2.7657
+  ]
+}

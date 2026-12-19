@@ -1,0 +1,31 @@
+{
+  "host_role": "dev",
+  "db": "state/relay.db",
+  "vault": "vault",
+  "runs": "state/runs",
+  "max_attempts": 2,
+  "default_executor": "claude",
+  "principals": {
+    "owner": {"projects": "*", "max_tier": "R3"},
+    "muse": {"projects": ["catchup", "kvlab", "sidecar", "paperdraft"], "max_tier": "R1", "daily_submissions": 30},
+    "worker": {"projects": [], "max_tier": "R0"}
+  },
+  "projects": {
+    "catchup": {"title": "Incremental-training catch-up study", "aliases": ["catch-up study", "incremental training", "追赶实验"], "default_executor": "claude", "max_auto_tier": "R1"},
+    "kvlab": {"title": "KV-cache learning notes", "aliases": ["kv cache", "KV 缓存笔记"], "default_executor": "chatgpt", "max_auto_tier": "R1"},
+    "sidecar": {"title": "Sidecar command-line tool", "aliases": ["sidecar", "命令行小工具"], "default_executor": "claude", "max_auto_tier": "R1"},
+    "paperdraft": {"title": "Workshop paper draft", "aliases": ["workshop paper", "论文草稿"], "default_executor": "claude", "max_auto_tier": "R1"},
+    "homeledger": {"title": "Household finances", "aliases": ["home ledger", "家庭账本"], "restricted": true, "max_auto_tier": "R0"}
+  },
+  "executors": {
+    "claude": {"type": "worker", "tier": "R1", "lease_seconds": 3600},
+    "codex": {"type": "worker", "tier": "R1", "lease_seconds": 3600},
+    "chatgpt": {"type": "handoff", "tier": "R0"},
+    "publish": {"type": "handoff", "tier": "R2"}
+  },
+  "routes": [
+    {"when_any": ["调研", "查一下", "对比", "research", "survey", "literature"], "executor": "chatgpt"},
+    {"when_any": ["second opinion", "交叉检查", "cross-check"], "executor": "codex"},
+    {"when_any": ["发布", "publish", "release", "send"], "executor": "publish"}
+  ]
+}

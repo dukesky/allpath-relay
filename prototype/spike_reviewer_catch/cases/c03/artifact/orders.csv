@@ -1,0 +1,15 @@
+order_id,region,amount
+1001,north,120.50
+1002,south,80.00
+1003, north,30.25
+1004,east,200.00
+1005,west,abc
+1006,south,-15.00
+1007,east,0.75
+1008,west,150.75
+1009,south,70.75
+1010,north ,
+1011,central,99.99
+1012,south,50.00
+1013,,40.00
+1014,central,12.01

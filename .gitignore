@@ -1,0 +1,27 @@
+# Private: host-specific and personal records of the owner's machines
+private/
+m0/OWNER_CHECKLIST.md
+research/reviews/security-review.md
+
+# The owner's original inputs and the inherited prototype (not part of this project's own work)
+allpath-relay-design.md
+allpath-relay-handoff.zip
+reference/
+
+# Runtime state
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.env
+.env.*
+m1/config.json
+m1/state/
+m1/vault/
+
+# Python and OS
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

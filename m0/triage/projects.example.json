@@ -1,0 +1,12 @@
+{
+  "principal": "muse",
+  "visible_projects": {
+    "catchup":    {"title": "Incremental-training catch-up study", "kind": "research",    "aliases": ["catch-up study", "incremental training", "追赶实验"]},
+    "kvlab":      {"title": "KV-cache learning notes",             "kind": "research",    "aliases": ["kv cache", "KV 缓存笔记"]},
+    "sidecar":    {"title": "Sidecar command-line tool",           "kind": "software",    "aliases": ["sidecar", "命令行小工具"]},
+    "paperdraft": {"title": "Workshop paper draft",                "kind": "writing",     "aliases": ["workshop paper", "论文草稿"]}
+  },
+  "hidden_projects": {
+    "homeledger": {"title": "Household finances", "kind": "restricted", "aliases": ["home ledger", "家庭账本"]}
+  }
+}

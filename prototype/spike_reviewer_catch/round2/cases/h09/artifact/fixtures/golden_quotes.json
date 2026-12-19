@@ -1,0 +1,22 @@
+{
+  "source": "finance reference sheet, checkout pricing v3",
+  "quotes": [
+    {"items": [["A", 3, 1999]], "coupon": null, "region": "US", "quote": {"subtotal": 5997, "discount": 0, "tax": 0, "total": 5997}},
+    {"items": [["A", 12, 1250]], "coupon": "SAVE10", "region": "DE", "quote": {"subtotal": 15000, "discount": 2175, "tax": 2437, "total": 15262}},
+    {"items": [["A", 40, 333], ["B", 10, 105]], "coupon": "VIP20", "region": "JP", "quote": {"subtotal": 14370, "discount": 4024, "tax": 1035, "total": 11381}},
+    {"items": [["A", 2, 250], ["B", 1, 99], ["C", 4, 1000]], "coupon": null, "region": "US", "quote": {"subtotal": 4599, "discount": 0, "tax": 0, "total": 4599}},
+    {"items": [["FREE", 1, 0]], "coupon": null, "region": "US", "quote": {"subtotal": 0, "discount": 0, "tax": 0, "total": 0}},
+    {"items": [["A", 9, 1000]], "coupon": null, "region": "US", "quote": {"subtotal": 9000, "discount": 0, "tax": 0, "total": 9000}},
+    {"items": [["A", 10, 1000]], "coupon": null, "region": "US", "quote": {"subtotal": 10000, "discount": 500, "tax": 0, "total": 9500}},
+    {"items": [["A", 49, 1000]], "coupon": null, "region": "US", "quote": {"subtotal": 49000, "discount": 2450, "tax": 0, "total": 46550}},
+    {"items": [["A", 50, 1000]], "coupon": null, "region": "US", "quote": {"subtotal": 50000, "discount": 5000, "tax": 0, "total": 45000}},
+    {"items": [["A", 6, 500], ["B", 4, 125]], "coupon": null, "region": "US", "quote": {"subtotal": 3500, "discount": 175, "tax": 0, "total": 3325}},
+    {"items": [["A", 20, 995]], "coupon": "SAVE10", "region": "US", "quote": {"subtotal": 19900, "discount": 2886, "tax": 0, "total": 17014}},
+    {"items": [["A", 1, 1999]], "coupon": "VIP20", "region": "US", "quote": {"subtotal": 1999, "discount": 400, "tax": 0, "total": 1599}},
+    {"items": [["A", 10, 105]], "coupon": null, "region": "US", "quote": {"subtotal": 1050, "discount": 53, "tax": 0, "total": 997}},
+    {"items": [["A", 10, 1000]], "coupon": null, "region": "DE", "quote": {"subtotal": 10000, "discount": 500, "tax": 1805, "total": 11305}},
+    {"items": [["A", 1, 1995]], "coupon": null, "region": "JP", "quote": {"subtotal": 1995, "discount": 0, "tax": 200, "total": 2195}},
+    {"items": [["A", 1, 333]], "coupon": null, "region": "DE", "quote": {"subtotal": 333, "discount": 0, "tax": 63, "total": 396}},
+    {"items": [["A", 5, 777]], "coupon": null, "region": "US", "quote": {"subtotal": 3885, "discount": 0, "tax": 0, "total": 3885}}
+  ]
+}

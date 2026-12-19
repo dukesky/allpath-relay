@@ -1,0 +1,402 @@
+#!/usr/bin/python3
+"""Forced command for Muse's SSH key on the Air. Muse may run a fixed set of read-only checks on AllPath Trade,
+append to two hand-off files, and fetch captions or low-bitrate audio for a YouTube video id. Nothing else.
+
+authorized_keys lines:
+    restrict,command="/usr/bin/python3 /Users/<owner>/bin/muse-ops-gate" ssh-ed25519 AAAA... <assistant's key>
+    restrict,command="/usr/bin/python3 /Users/<owner>/bin/muse-ops-gate --principal worker" ssh-ed25519 AAAA... <worker's key>
+
+The same file also fronts relay (the task ledger): the assistant's key may file and read (submit, digest, status,
+inbox, ack, answer); the worker's key may only lease a task and report on it (worker-next, worker-report). Who is
+calling comes from the key's line above, never from the caller. relay itself runs inside the sandbox with no network
+at all, read access to its own code and write access to its own data folder only.
+
+What Muse asked for arrives in SSH_ORIGINAL_COMMAND. It is compared with a list of verbs; it is never executed
+and never echoed back. Every command below is a fixed argument list, run without a shell.
+
+The two fetch verbs start third-party code (yt-dlp, a captions script). That code runs inside a macOS sandbox
+(PROFILE below): it can reach the internet and write one throwaway folder; it cannot read anything under /Users,
+/Volumes or /tmp, cannot write anywhere else, cannot start any program other than Python, yt-dlp and ffmpeg,
+cannot connect to this machine's own services, cannot talk to the keychain, the clipboard or other apps, and
+cannot look at other processes (their start-up arguments and environment can hold tokens).
+"""
+import base64
+import fcntl
+import os
+import pwd
+import re
+import resource
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HOME = pwd.getpwuid(os.getuid()).pw_dir
+REPO = HOME + "/Projects/allpath-trading-agent"
+CLI = REPO + "/.venv/bin/allpath-trade"
+OPS = HOME + "/allpath-ops"
+ENV = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": HOME, "LANG": "en_US.UTF-8"}
+MAX_APPEND = 8000
+
+QUICK = [
+    ("healthz", ["/usr/bin/curl", "-s", "--max-time", "5", "http://127.0.0.1:8791/healthz"], None),
+    ("pending reviews: paper", [CLI, "reviews", "--account", "paper", "list", "--json"], None),
+    ("pending reviews: shadow", [CLI, "reviews", "--account", "shadow", "list", "--json"], None),
+]
+DAILY = QUICK + [
+    ("service", ["/bin/launchctl", "print", "gui/%d/com.allpath.experiment-run" % os.getuid()], r"^\s*(state|pid) ="),
+    ("deployed revision", ["/usr/bin/git", "-C", REPO, "log", "--oneline", "-1"], None),
+    ("last 40 lines of the error log", ["/usr/bin/tail", "-40", "/tmp/allpath-experiment.err"], None),
+    ("status: paper", [CLI, "status", "--account", "paper", "--json"], None),
+    ("status: shadow", [CLI, "status", "--account", "shadow", "--json"], None),
+    ("breaker", [CLI, "breaker", "status"], None),
+    ("disk", ["/bin/df", "-h", "/System/Volumes/Data"], r"^/dev/"),
+]
+READS = {"log-read": OPS + "/muse-log.md", "requests-read": OPS + "/requests.md"}
+APPENDS = {"log-append": OPS + "/muse-log.md", "request-append": OPS + "/requests.md"}
+FETCH_VERBS = ("captions", "audio")
+RELAY_VERBS = {"muse": ("submit", "digest", "status", "inbox", "ack", "answer"), "worker": ("worker-next", "worker-report")}
+VERBS = ["quick-check", "daily-check"] + sorted(READS) + sorted(APPENDS) + list(FETCH_VERBS) + list(RELAY_VERBS["muse"])
+
+# ---- fetch verbs ---------------------------------------------------------------------------------------------
+FETCH = HOME + "/bin/muse-fetch"                # scripts the owner has read and installed; Muse cannot write here
+CAPTIONS_SCRIPT = FETCH + "/air_captions.py"
+CAPTIONS_PY = "/usr/bin/python3"
+YTDLP = "/opt/homebrew/bin/yt-dlp"
+SANDBOX = "/usr/bin/sandbox-exec"
+WORK_BASE = HOME + "/Library/Caches/muse-fetch"   # throwaway folders, one per call
+LOCK = WORK_BASE + "/lock"
+AUDIT = HOME + "/Library/Logs/muse-ops-gate.log"
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+LANGS = {"en": "en,zh-Hant,zh-Hans", "zh": "zh-Hant,zh-Hans,en"}
+MAX_IDS = 8
+MAX_AUDIO_SECONDS = 2700
+MAX_CAPTION_BYTES = 20 * 1024 * 1024
+T_CAPTIONS, T_DURATION, T_AUDIO = 240, 90, 900
+E_REFUSED, E_TOO_LONG, E_FAILED, E_BUSY = 2, 3, 4, 75
+
+PROFILE = """(version 1)
+(allow default)
+(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders")
+                 (subpath "/Library/Keychains") (subpath "/private/var/root") (subpath "/private/etc/ssh"))
+(allow file-read* (subpath (param "WORK")) (subpath (param "FETCH")))
+(deny file-write*)
+(allow file-write* (subpath (param "WORK")) (literal "/dev/null") (literal "/dev/dtracehelper"))
+(deny process-exec*)
+(allow process-exec* (subpath "/opt/homebrew/Cellar/python@3.14") (subpath "/opt/homebrew/Cellar/ffmpeg")
+                     (subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework")
+                     (literal "/usr/bin/python3") (literal "/opt/homebrew/bin/yt-dlp"))
+(deny network-outbound (remote ip "localhost:*"))
+(deny network-inbound)
+(deny network-bind)
+(deny mach-lookup)
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo")
+                   (global-name "com.apple.system.notification_center")
+                   (global-name "com.apple.system.logger")
+                   (global-name "com.apple.logd")
+                   (global-name "com.apple.dnssd.service")
+                   (global-name "com.apple.SystemConfiguration.configd")
+                   (global-name "com.apple.SystemConfiguration.DNSConfiguration")
+                   (global-name "com.apple.networkd")
+                   (global-name "com.apple.trustd")
+                   (global-name "com.apple.trustd.agent"))
+(deny appleevent-send)
+(deny signal (target others))
+(deny job-creation)
+(deny lsopen)
+(deny mach-register)
+(deny iokit-open)
+(deny process-info*)
+(allow process-info* (target self))
+(deny sysctl-read)
+(allow sysctl-read (sysctl-name-prefix "hw.") (sysctl-name-prefix "kern.os") (sysctl-name "kern.version")
+                   (sysctl-name "kern.hostname") (sysctl-name "kern.maxfilesperproc") (sysctl-name "kern.argmax")
+                   (sysctl-name-prefix "machdep.") (sysctl-name-prefix "vm.") (sysctl-name-prefix "security.mac")
+                   (sysctl-name-prefix "sysctl.") (sysctl-name "kern.usrstack64") (sysctl-name "kern.ngroups")
+                   (sysctl-name "kern.secure_kernel") (sysctl-name "kern.boottime") (sysctl-name "kern.clockrate")
+                   (sysctl-name-prefix "net.") (sysctl-name-prefix "kern.ipc."))
+"""
+
+_LONG_SECRET = re.compile(r"[A-Za-z0-9_\-]{32,}")  # no "/" or ".": file paths stay readable
+_URL_QUERY = re.compile(r"(https?://[^\s?\"']+)\?[^\s\"']+")
+
+
+def redact(text):
+    """Blank out anything shaped like a token or a link with parameters. Coarse on purpose."""
+    return _LONG_SECRET.sub("<redacted>", _URL_QUERY.sub(r"\1?<redacted>", text))
+
+
+def run_checks(table, run=subprocess.run):
+    out = []
+    for label, argv, keep in table:
+        try:
+            p = run(argv, cwd=REPO, env=ENV, capture_output=True, text=True, timeout=60)
+            body, code = (p.stdout or "") + (p.stderr or ""), p.returncode
+        except subprocess.TimeoutExpired:
+            body, code = "", "timeout"
+        except OSError as exc:
+            body, code = "could not run: %s" % exc.strerror, "error"
+        if keep:
+            body = "\n".join(line for line in body.splitlines() if re.search(keep, line))
+        out.append("## %s (exit %s)\n%s" % (label, code, redact(body).strip()))
+    return "\n\n".join(out) + "\n"
+
+
+def clean_entry(text):
+    """Returns the text to append, or None when it must be refused."""
+    if not text.strip() or len(text) > MAX_APPEND:
+        return None
+    if any(ord(c) < 32 and c not in "\n\t" for c in text):
+        return None
+    return "\n" + text.strip() + "\n"
+
+
+def handle(original, stdin_text="", run=subprocess.run):
+    """Returns (exit_code, output)."""
+    verb = (original or "").strip()
+    if verb == "quick-check":
+        return 0, run_checks(QUICK, run)
+    if verb == "daily-check":
+        return 0, run_checks(DAILY, run)
+    if verb in READS:
+        try:
+            with open(READS[verb], encoding="utf8", errors="replace") as fh:
+                return 0, "".join(fh.readlines()[-200:])
+        except OSError:
+            return 1, "could not read the file\n"
+    if verb in APPENDS:
+        entry = clean_entry(stdin_text)
+        if entry is None:
+            return 1, "refused: entry is empty, longer than %d characters, or has control characters\n" % MAX_APPEND
+        with open(APPENDS[verb], "a", encoding="utf8") as fh:
+            fh.write(entry)
+        return 0, "appended %d characters\n" % len(entry)
+    return 1, "not allowed. This key can only run one of: " + ", ".join(VERBS) + "\n"
+
+
+def _limits():
+    """Runs in the child before the sandboxed program starts: low priority, bounded CPU time and file size."""
+    os.nice(10)
+    resource.setrlimit(resource.RLIMIT_CPU, (900, 900))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (200 * 1024 * 1024, 200 * 1024 * 1024))
+
+
+def run_sandboxed(argv, work, timeout):
+    """Runs argv inside the sandbox with an empty environment. Returns (exit code or None on timeout, out, err)."""
+    env = {"PATH": "/opt/homebrew/bin:/usr/bin:/bin", "HOME": work, "TMPDIR": work, "LANG": "en_US.UTF-8"}
+    full = [SANDBOX, "-p", PROFILE, "-D", "WORK=" + work, "-D", "FETCH=" + FETCH] + argv
+    p = subprocess.Popen(full, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, start_new_session=True, preexec_fn=_limits)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+        return None, b"", b"timed out"
+
+
+def _reason(err):
+    """Last line of a tool's error output, cut short and stripped of control characters."""
+    lines = [ln for ln in err.decode("utf8", "replace").splitlines() if ln.strip()]
+    last = lines[-1] if lines else "no error text"
+    return "".join(c for c in last if c.isprintable())[:300]
+
+
+def _sweep(now=None):
+    """Removes throwaway folders left behind by a call that was killed."""
+    now = now or time.time()
+    for name in os.listdir(WORK_BASE):
+        path = os.path.join(WORK_BASE, name)
+        if name.startswith("job-") and os.path.isdir(path) and now - os.path.getmtime(path) > 3600:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def parse_fetch(original):
+    """Returns (verb, lang, ids) for a well-formed fetch request, or None. Never raises."""
+    text = (original or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_\- ]{1,200}", text):
+        return None
+    tokens = text.split(" ")
+    if tokens[0] == "captions" and len(tokens) >= 3 and tokens[1] in LANGS:
+        ids = tokens[2:]
+        if len(ids) <= MAX_IDS and all(VIDEO_ID.fullmatch(i) for i in ids):
+            return "captions", tokens[1], ids
+    if tokens[0] == "audio" and len(tokens) == 2 and VIDEO_ID.fullmatch(tokens[1]):
+        return "audio", None, [tokens[1]]
+    return None
+
+
+def fetch(original, out, err, run=run_sandboxed):
+    """Handles captions and audio. Writes bytes to out and a short reason to err. Returns the exit code."""
+    req = parse_fetch(original)
+    if req is None:
+        err.write("refused. Use: captions en|zh <video_id> [up to %d ids]   or   audio <video_id>\n" % MAX_IDS)
+        return E_REFUSED
+    verb, lang, ids = req
+    os.makedirs(WORK_BASE, mode=0o700, exist_ok=True)
+    lock = open(LOCK, "a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lock.close()
+        err.write("busy: another fetch is running. Try again in a minute.\n")
+        return E_BUSY
+    _sweep()
+    work = os.path.realpath(tempfile.mkdtemp(prefix="job-", dir=WORK_BASE))
+    try:
+        if verb == "captions":
+            return _captions(lang, ids, work, out, err, run)
+        return _audio(ids[0], work, out, err, run)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        lock.close()
+
+
+def _captions(lang, ids, work, out, err, run):
+    if not os.path.isfile(CAPTIONS_SCRIPT):
+        err.write("captions is not installed on this machine yet.\n")
+        return E_FAILED
+    code, body, errtext = run([CAPTIONS_PY, "-I", CAPTIONS_SCRIPT, "--langs", LANGS[lang], "--"] + ids, work, T_CAPTIONS)
+    if code != 0 or len(body) > MAX_CAPTION_BYTES:
+        err.write("captions failed (%s): %s\n" % ("timeout" if code is None else code, _reason(errtext)))
+        return E_FAILED
+    out.write(body)
+    return 0
+
+
+def _audio(vid, work, out, err, run):
+    url = "https://www.youtube.com/watch?v=" + vid
+    base = [YTDLP, "--ignore-config", "--no-cache-dir", "--no-playlist"]
+    code, body, errtext = run(base + ["--skip-download", "--print", "%(duration)s", url], work, T_DURATION)
+    lines = body.decode("utf8", "replace").split()
+    try:
+        duration = float(lines[-1]) if code == 0 else None
+    except (IndexError, ValueError):
+        duration = None
+    if duration is None:
+        err.write("could not read the duration (%s): %s\n" % ("timeout" if code is None else code, _reason(errtext)))
+        return E_FAILED
+    out.write(("duration_s=%s\n" % duration).encode())
+    out.flush()
+    if duration > MAX_AUDIO_SECONDS:
+        return E_TOO_LONG
+    code, _, errtext = run(base + ["--no-part", "--max-filesize", "80M", "-f", "worstaudio[ext=m4a]/worstaudio",
+                                   "-o", "audio.%(ext)s", url], work, T_AUDIO)
+    files = sorted(f for f in os.listdir(work) if f.startswith("audio.") and os.path.isfile(os.path.join(work, f)))
+    if code != 0 or len(files) != 1:
+        err.write("download failed (%s): %s\n" % ("timeout" if code is None else code, _reason(errtext)))
+        return E_FAILED
+    with open(os.path.join(work, files[0]), "rb") as fh:
+        while True:
+            chunk = fh.read(57 * 4096)
+            if not chunk:
+                break
+            out.write(base64.encodebytes(chunk))
+    out.flush()
+    return 0
+
+
+# ---- relay verbs ---------------------------------------------------------------------------------------------
+RELAY_APP = HOME + "/relay/app"       # code and config: readable inside the sandbox, never writable
+RELAY_DATA = HOME + "/relay/data"     # ledger and vault: the only place relay can write
+RELAY_CONFIG = RELAY_APP + "/config.json"
+RELAY_BOOT = "import sys; sys.path.insert(0, sys.argv.pop(1)); from relay.gate import main; sys.exit(main())"
+RELAY_PROFILE = PROFILE + """(deny network*)
+(deny process-exec*)
+(allow process-exec* (literal "/usr/bin/python3")
+                     (subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework"))
+"""
+MAX_RELAY_LINE = 6000
+MAX_RELAY_STDIN = 64000
+T_RELAY = 60
+
+
+def relay(principal, original, stdin_bytes, out, err, popen=None):
+    """Passes one request to relay.gate inside the sandbox. The request is data for relay to parse, never a command."""
+    text = (original or "").strip()
+    if len(text) > MAX_RELAY_LINE or any(ord(c) < 32 and c != "\t" for c in text):
+        err.write("refused: too long or contains control characters\n")
+        return E_REFUSED
+    if not os.path.isfile(RELAY_CONFIG):
+        err.write("relay is not installed on this machine yet.\n")
+        return E_FAILED
+    env = {"PATH": "/usr/bin:/bin", "HOME": RELAY_DATA, "TMPDIR": RELAY_DATA + "/tmp", "LANG": "en_US.UTF-8",
+           "SSH_ORIGINAL_COMMAND": text}
+    argv = [SANDBOX, "-p", RELAY_PROFILE, "-D", "WORK=" + RELAY_DATA, "-D", "FETCH=" + RELAY_APP,
+            CAPTIONS_PY, "-I", "-c", RELAY_BOOT, RELAY_APP, "--principal", principal, "--config", RELAY_CONFIG]
+    p = (popen or subprocess.Popen)(argv, cwd=RELAY_DATA, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, start_new_session=True, preexec_fn=_limits)
+    try:
+        body, errtext = p.communicate(stdin_bytes[:MAX_RELAY_STDIN], timeout=T_RELAY)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        p.communicate()
+        err.write("relay timed out\n")
+        return E_FAILED
+    out.write(body)
+    if p.returncode not in (0, 1):  # 1 is relay's own "refused" with a JSON reason on stdout
+        err.write("relay failed (%s): %s\n" % (p.returncode, _reason(errtext)))
+        return E_FAILED
+    return p.returncode
+
+
+def audit(original, code, started, principal="muse"):
+    """One line per call: when, what, result. Only well-formed requests are written out in full."""
+    text = (original or "").strip()
+    first = text.split(" ")[0]
+    if principal == "worker" or first in RELAY_VERBS["muse"]:
+        ok = first in RELAY_VERBS.get(principal, ())
+        what = "relay:%s:%s(%d chars)" % (principal, first if ok else "refused", len(text))
+    elif text in VERBS or parse_fetch(text):
+        what = text
+    else:
+        what = "refused(%d chars)" % len(text)
+    try:
+        os.makedirs(os.path.dirname(AUDIT), exist_ok=True)
+        with open(AUDIT, "a", encoding="utf8") as fh:
+            fh.write("%s\t%s\texit=%s\t%.1fs\n" % (time.strftime("%Y-%m-%dT%H:%M:%S%z"), what, code, time.time() - started))
+    except OSError:
+        pass
+
+
+def _stdin_bytes(stdin):
+    if stdin.isatty():
+        return b""
+    raw = getattr(stdin, "buffer", None)
+    return raw.read(MAX_RELAY_STDIN + 1) if raw else stdin.read(MAX_RELAY_STDIN + 1).encode("utf8", "replace")
+
+
+def main(environ, stdin, stdout, stderr, argv=()):
+    principal = "worker" if list(argv) == ["--principal", "worker"] else "muse"
+    original = environ.get("SSH_ORIGINAL_COMMAND", "")
+    first = original.strip().split(" ")[0]
+    started = time.time()
+    if principal == "worker":
+        if first in RELAY_VERBS["worker"]:
+            code = relay("worker", original, _stdin_bytes(stdin), stdout.buffer, stderr)
+        else:
+            stdout.write("not allowed. This key can only run one of: " + ", ".join(RELAY_VERBS["worker"]) + "\n")
+            code = 1
+    elif first in RELAY_VERBS["muse"]:
+        code = relay("muse", original, b"", stdout.buffer, stderr)
+    elif first in FETCH_VERBS:
+        code = fetch(original, stdout.buffer, stderr)
+    else:
+        data = stdin.read(MAX_APPEND + 1) if original.strip() in APPENDS and not stdin.isatty() else ""
+        code, output = handle(original, data)
+        stdout.write(output)
+    audit(original, code, started, principal)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(os.environ, sys.stdin, sys.stdout, sys.stderr, sys.argv[1:]))

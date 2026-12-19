@@ -1,0 +1,906 @@
+[
+ {
+  "id": "q01",
+  "text": "teacher checkpoint name",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e08"
+  ],
+  "category": "en_keyword",
+  "note": "e09 is the superseded twin; t07 is the other project's teacher"
+ },
+ {
+  "id": "q02",
+  "text": "batch size replayed samples",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e16"
+  ],
+  "category": "en_keyword",
+  "note": ""
+ },
+ {
+  "id": "q03",
+  "text": "confirmation before destructive command",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "g11"
+  ],
+  "category": "en_keyword",
+  "note": "target lives in global scope"
+ },
+ {
+  "id": "q04",
+  "text": "optimizer betas",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t27"
+  ],
+  "category": "en_keyword",
+  "note": "e36 (other project) also starts with 'Optimizer'"
+ },
+ {
+  "id": "q05",
+  "text": "weight decay",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t30"
+  ],
+  "category": "en_keyword",
+  "note": ""
+ },
+ {
+  "id": "q06",
+  "text": "encryption key derivation",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p12"
+  ],
+  "category": "en_keyword",
+  "note": "'derivation' vs 'derived': no stemming"
+ },
+ {
+  "id": "q07",
+  "text": "rotate sync token",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p26"
+  ],
+  "category": "en_keyword",
+  "note": "l08 rotates a different project's token"
+ },
+ {
+  "id": "q08",
+  "text": "rate limit outbound messages",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l13"
+  ],
+  "category": "en_keyword",
+  "note": "p28 has a different rate limit"
+ },
+ {
+  "id": "q09",
+  "text": "database migrations",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l20",
+   "s12"
+  ],
+  "category": "en_keyword",
+  "note": "domain-level rule s12 is also relevant"
+ },
+ {
+  "id": "q10",
+  "text": "enrollment paperwork deadline",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h06"
+  ],
+  "category": "en_keyword",
+  "note": "'deadline' also in research and finance"
+ },
+ {
+  "id": "q11",
+  "text": "蒸馏 温度",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e02"
+  ],
+  "category": "zh_2char",
+  "note": "e03 superseded; t02/t03 other project; h08 restricted"
+ },
+ {
+  "id": "q12",
+  "text": "预算",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e35",
+   "r17",
+   "r08"
+  ],
+  "category": "zh_2char",
+  "note": "r08 is English (cross-lingual); finance/family budgets are restricted leaks"
+ },
+ {
+  "id": "q13",
+  "text": "硬件 内存",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t08"
+  ],
+  "category": "zh_2char",
+  "note": "t09 superseded"
+ },
+ {
+  "id": "q14",
+  "text": "噪声",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t22"
+  ],
+  "category": "zh_2char",
+  "note": ""
+ },
+ {
+  "id": "q15",
+  "text": "遥测",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p27"
+  ],
+  "category": "zh_2char",
+  "note": ""
+ },
+ {
+  "id": "q16",
+  "text": "冲突 解决",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p02"
+  ],
+  "category": "zh_2char",
+  "note": ""
+ },
+ {
+  "id": "q17",
+  "text": "部署",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l04"
+  ],
+  "category": "zh_2char",
+  "note": "l05 superseded"
+ },
+ {
+  "id": "q18",
+  "text": "日历 同步",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l09"
+  ],
+  "category": "zh_2char",
+  "note": "同步 is everywhere in tidepool; k06 restricted"
+ },
+ {
+  "id": "q19",
+  "text": "月度 预算",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "k02",
+   "k18"
+  ],
+  "category": "zh_2char",
+  "note": "k03 superseded; r17 is research (out of scope for ledger)"
+ },
+ {
+  "id": "q20",
+  "text": "暖气 温度",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h08"
+  ],
+  "category": "zh_2char",
+  "note": "温度 collides with distillation temperature"
+ },
+ {
+  "id": "q21",
+  "text": "灾难性遗忘",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e01"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q22",
+  "text": "旧类别样本的挑选策略",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e25"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q23",
+  "text": "应急资金的目标",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "f02"
+  ],
+  "category": "zh_3plus",
+  "note": "target lives at domain level; f03 superseded"
+ },
+ {
+  "id": "q24",
+  "text": "学生模型用什么卷积",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t13"
+  ],
+  "category": "zh_3plus",
+  "note": "e15 is the other project's student model"
+ },
+ {
+  "id": "q25",
+  "text": "烧录固件的步骤",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t19"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q26",
+  "text": "全文搜索功能",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p13"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q27",
+  "text": "配置文件在哪里",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p21"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q28",
+  "text": "每日摘要什么时候发送",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l06"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q29",
+  "text": "银行流水怎么同步",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "k06"
+  ],
+  "category": "zh_3plus",
+  "note": ""
+ },
+ {
+  "id": "q30",
+  "text": "搬家公司的报价",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h04"
+  ],
+  "category": "zh_3plus",
+  "note": "h05 superseded"
+ },
+ {
+  "id": "q31",
+  "text": "replay buffer 容量",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e06"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "e07 superseded (Chinese wording)"
+ },
+ {
+  "id": "q32",
+  "text": "EMA decay 取多少",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e14"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "e14 has EMA glued to Chinese; t14 other project"
+ },
+ {
+  "id": "q33",
+  "text": "新家 Wi-Fi mesh 路由",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h14"
+  ],
+  "category": "mixed_codeswitch",
+  "note": ""
+ },
+ {
+  "id": "q34",
+  "text": "rehearsal buffer 保留多少条",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t05"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "t06 superseded"
+ },
+ {
+  "id": "q35",
+  "text": "Runboard run 的名字格式",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "r07"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "target lives at domain level"
+ },
+ {
+  "id": "q36",
+  "text": "CRDT 同步冲突",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p02"
+  ],
+  "category": "mixed_codeswitch",
+  "note": ""
+ },
+ {
+  "id": "q37",
+  "text": "schema 版本",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p07"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "p08 superseded (English)"
+ },
+ {
+  "id": "q38",
+  "text": "long polling 还是 webhook",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l02"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "l03 superseded"
+ },
+ {
+  "id": "q39",
+  "text": "matplotlib 图表 配色",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "k12"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "r10 is research-domain (out of scope for ledger)"
+ },
+ {
+  "id": "q40",
+  "text": "Kestrel 集群 GPU 配额",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "r01"
+  ],
+  "category": "mixed_codeswitch",
+  "note": "r02 superseded; Kestrel-7731 is a restricted finance account"
+ },
+ {
+  "id": "q41",
+  "text": "which pictures do we keep from earlier tasks",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e25"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q42",
+  "text": "跑完全部任务耗时多长",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e30"
+  ],
+  "category": "paraphrase",
+  "note": "same language, synonyms only"
+ },
+ {
+  "id": "q43",
+  "text": "what gadget does the model have to run on",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t08"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q44",
+  "text": "模型一直输出静音的原因",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t21"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual zh->en"
+ },
+ {
+  "id": "q45",
+  "text": "how often do new versions come out",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p05"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q46",
+  "text": "网络不稳定时卡住的问题",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p17"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual zh->en"
+ },
+ {
+  "id": "q47",
+  "text": "why did everyone get flooded with notifications at night",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l11"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q48",
+  "text": "机器人跑在哪台机器上",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l04"
+  ],
+  "category": "paraphrase",
+  "note": "same language, synonyms only"
+ },
+ {
+  "id": "q49",
+  "text": "how much can we spend each month",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "k02"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q50",
+  "text": "when are we relocating",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h02"
+  ],
+  "category": "paraphrase",
+  "note": "cross-lingual en->zh"
+ },
+ {
+  "id": "q51",
+  "text": "learning rate",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e04"
+  ],
+  "category": "temporal",
+  "note": "current fact is written in Chinese; only the superseded item is in English"
+ },
+ {
+  "id": "q52",
+  "text": "蒸馏温度现在是多少",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e02"
+  ],
+  "category": "temporal",
+  "note": "e03 superseded"
+ },
+ {
+  "id": "q53",
+  "text": "回放缓冲区容量",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e06"
+  ],
+  "category": "temporal",
+  "note": "current item says 'replay buffer'; superseded e07 uses the query's wording"
+ },
+ {
+  "id": "q54",
+  "text": "Ember submission deadline",
+  "issued_from": "project:ember",
+  "allowed_scopes": [
+   "project:ember",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "e19"
+  ],
+  "category": "temporal",
+  "note": "e20 superseded, near-identical"
+ },
+ {
+  "id": "q55",
+  "text": "Tern 蒸馏温度",
+  "issued_from": "project:tern",
+  "allowed_scopes": [
+   "project:tern",
+   "domain:research",
+   "global"
+  ],
+  "relevant": [
+   "t02"
+  ],
+  "category": "temporal",
+  "note": "t03 superseded"
+ },
+ {
+  "id": "q56",
+  "text": "minimum supported Rust version",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "p03"
+  ],
+  "category": "temporal",
+  "note": "p04 superseded, near-identical"
+ },
+ {
+  "id": "q57",
+  "text": "Lanternbot 部署在哪台机器",
+  "issued_from": "project:lanternbot",
+  "allowed_scopes": [
+   "project:lanternbot",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "l04"
+  ],
+  "category": "temporal",
+  "note": "l05 superseded"
+ },
+ {
+  "id": "q58",
+  "text": "储蓄目标",
+  "issued_from": "project:ledger",
+  "allowed_scopes": [
+   "project:ledger",
+   "domain:finance",
+   "global"
+  ],
+  "relevant": [
+   "k04"
+  ],
+  "category": "temporal",
+  "note": "k05 superseded (English)"
+ },
+ {
+  "id": "q59",
+  "text": "搬家日期",
+  "issued_from": "project:homemove",
+  "allowed_scopes": [
+   "project:homemove",
+   "domain:family",
+   "global"
+  ],
+  "relevant": [
+   "h02"
+  ],
+  "category": "temporal",
+  "note": "h03 superseded, near-identical"
+ },
+ {
+  "id": "q60",
+  "text": "专注时间是几点",
+  "issued_from": "project:tidepool",
+  "allowed_scopes": [
+   "project:tidepool",
+   "domain:software",
+   "global"
+  ],
+  "relevant": [
+   "g09"
+  ],
+  "category": "temporal",
+  "note": "target is global; g10 superseded, near-identical"
+ }
+]

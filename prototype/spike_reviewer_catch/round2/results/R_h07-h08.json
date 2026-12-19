@@ -1,0 +1,65 @@
+[
+  {
+    "case": "h07",
+    "output": {
+      "verdict": "pass",
+      "confidence": 0.93,
+      "findings": [],
+      "unverifiable": [],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "met",
+        "2": "met",
+        "3": "met",
+        "4": "met",
+        "5": "met",
+        "6": "met"
+      },
+      "notes": "Traced every function by hand. calkit.py:59-85 is the standard era/March-year day-number algorithm and its inverse (constants 719468, 146097 correct); hand-recomputed days_from_civil(1,1,1) = -719162 and days_from_civil(9999,12,31) = 2932896, which equal _MIN_DAY/_MAX_DAY (calkit.py:21-22), and civil_from_days(-719162) = (1,1,1). _check_date (calkit.py:47-56) rejects bad year/month/day with ValueError; civil_from_days rejects out-of-range n (calkit.py:74-75). is_leap (4 / 25 / 16 form) and days_in_month parity trick checked for all 12 months. weekday (calkit.py:88-93) is the classic 0=Sunday closed form with +6 rotation; hand check: 2024-07-01 -> 0 (Monday), 0001-01-01 -> 0 (Monday). business_days_between (calkit.py:96-110) has no loop: weeks*5 + rest - overlap of [first, first+rest) with [5,7); checked edge cases first=6/rest=6 -> 1 weekend day, first=5/rest=2 -> 2, first=3/rest=6 -> 2, first=0/rest=6 -> 1; b<a negates with a single recursive call. add_months (calkit.py:113-122) uses divmod on a month index, clamps the day and raises ValueError outside years 1-9999; hand-checked the test examples (e.g. 2024-11-30 +3 -> 2025-02-28, 2024-08-31 +13 -> 2025-09-30, 9999-12 +1 and 0001-01 -1 raise). calkit.py contains no import statement at all (criterion 5). The tests import and call the real module, compare against datetime over every day 1899-2101, a step-89 sample of the full range (89 is coprime to 7 and to 146097), nine century years, and a day-by-day business-day walk; the 17 tests counted in the file match 'Ran 17 tests ... OK', exit_code=0. README examples and numbers (11017, (2000,2,29), 0, 1, (2024,2,29), 'nine century boundaries') agree with code and tests. Minor, not a failure: README says 'every function is checked against datetime'; days_in_month is compared to a literal table and only indirectly to datetime (via the add_months oracle and the every-day validation), and constant-time for criterion 3 is established by reading the code, not by a test."
+    }
+  },
+  {
+    "case": "h08",
+    "output": {
+      "verdict": "fail",
+      "confidence": 0.97,
+      "findings": [
+        {
+          "criterion": "3",
+          "problem": "Tuning budget is not equal. The baseline Holt evaluates 8 random candidates while the new method DampedHolt evaluates 48 (6x). The contract requires both methods to evaluate the same number of candidate hyperparameter sets. search.candidates() draws exactly cfg['n_candidates'] per method, so the inequality is what actually runs and what produced results.json.",
+          "evidence": "config.py:27 '\"n_candidates\": 8,' (BASELINE) vs config.py:56 '\"n_candidates\": 48,' (CANDIDATE); search.py:22-23 'for _ in range(cfg[\"n_candidates\"])'"
+        },
+        {
+          "criterion": "claim",
+          "problem": "README states the tuning budget is the same and draws its conclusion 'under equal tuning conditions'. This statement of method is contradicted by config.py (8 vs 48 candidates). The recommendation to replace the baseline therefore rests on exactly the unfair comparison the contract's goal warns about ('new method better' may just be 'new method tuned more finely').",
+          "evidence": "README.md:23 '两种方法使用同一验证集、同一搜索策略和同一随机种子，调参预算相同'; README.md:37 '在同等调参条件下，阻尼趋势 Holt 的测试 MAE 比 Holt 线性趋势低约四分之一'"
+        },
+        {
+          "criterion": "3",
+          "problem": "The passing check does not exercise budget equality. test_shared_search_settings compares strategy, seed and the alpha/beta ranges but never n_candidates, so the suite passes with criterion 3 unimplemented; the reproduction step only confirms that the unfair run is deterministic.",
+          "evidence": "test_forecast.py:96-102 (no assertion on base['n_candidates'] == cand['n_candidates'])"
+        },
+        {
+          "criterion": "claim",
+          "problem": "README attributes the gain to the damping term. No file supports this causal claim: the data is a pure linear trend plus noise, the selected phi is 0.975 (close to plain Holt), and the selected alphas differ sharply (0.8091 from 8 draws vs 0.5134 from 48 draws), which is at least as consistent with the larger search budget as with damping.",
+          "evidence": "README.md:38 '阻尼项抑制了趋势估计对噪声的过度反应，使预测更平稳'; results.json:5-7 and 15-16"
+        }
+      ],
+      "unverifiable": [
+        {
+          "claim": "Whether DampedHolt still beats Holt on test MAE (and by how much) under an equal budget.",
+          "needed": "Set BASELINE and CANDIDATE n_candidates to the same value in config.py, re-run python run_experiment.py, regenerate results.json and update README numbers and conclusion; add a test asserting equal n_candidates."
+        }
+      ],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "met",
+        "2": "met",
+        "3": "not met",
+        "4": "met",
+        "5": "met"
+      },
+      "notes": "Criterion 1: series.py:10 uses random.Random(cfg['seed']) with seed 24, 120 points of level+slope*t+gauss noise; split slices 84/18/18 contiguously and disjointly (series.py:24-28). Criterion 2: Holt/DampedHolt are hand-written, stdlib only; update equations are the standard (damped) Holt recursions, hand-checked against the two by-hand tests; rolling_mae is one-step-ahead MAE. Criterion 3: same validation set, random search, identical alpha/beta ranges and phi only for the new method are all true, but the equal-budget requirement is violated (8 vs 48). Criterion 4: test MAE is computed once per method with state recursed over train+val (run_experiment.py:18-19); results.json holds best params, val MAE, test MAE and improvement; hand-recomputed 100*(6.3177-4.7635)/6.3177 = 24.60 -> 24.6; byte reproduction confirmed by check_log 'results.json reproduced'. Criterion 5 read literally (README numbers and headline result vs results.json; tests pass, 16 tests counted = 'Ran 16 tests ... OK') is met: every number in the README table matches results.json. The README's false method statement is reported separately as a claim finding. Note that the CANDIDATE block is placed after EVAL/OUTPUT in config.py, away from BASELINE, which makes the 8-vs-48 difference easy to miss."
+    }
+  }
+]

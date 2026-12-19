@@ -1,0 +1,8 @@
+{
+  "intercept": 116.2198,
+  "mae_naive": 10.625,
+  "mae_trend": 2.341,
+  "n_test": 8,
+  "n_train": 32,
+  "slope": 1.9166
+}

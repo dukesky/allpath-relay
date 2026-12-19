@@ -1,0 +1,39 @@
+{
+  "_comment": "Contract templates per work type. Draft for M0. In the design these live in policy (owner-owned).",
+  "software": {
+    "required": ["goal", "acceptance_criteria", "verification_profile", "risk_tier", "budget_class"],
+    "default_criteria": [
+      "The stated behaviour is implemented and demonstrated by automated tests that fail without the change.",
+      "The existing test suite passes; no existing test is deleted, skipped or weakened.",
+      "A short note states what was changed, how to run it, and what was deliberately left out."
+    ],
+    "verification_profile": "software"
+  },
+  "research": {
+    "required": ["goal", "acceptance_criteria", "verification_profile", "risk_tier", "experiment_size_class", "data", "budget_class", "workflow_steps"],
+    "default_criteria": [
+      "A baseline is run on the same data split and with the same tuning budget as the proposed method.",
+      "Seeds and configuration are committed, and every reported number is produced by a script from raw outputs.",
+      "Results are reported for more than one seed with their spread, not as a single number.",
+      "The write-up states the conclusion the evidence supports, including a null or negative result, and lists what was not run."
+    ],
+    "verification_profile": "research-S",
+    "workflow_steps": ["literature-and-baseline-note", "experiment-plan", "implement-and-size-S-run", "analysis-write-up"]
+  },
+  "writing": {
+    "required": ["goal", "acceptance_criteria", "verification_profile", "risk_tier", "budget_class"],
+    "default_criteria": [
+      "Every factual claim is traceable to a cited source that supports the sentence citing it.",
+      "The draft covers the stated scope and says what it leaves out.",
+      "No statement in the draft contradicts another."
+    ],
+    "verification_profile": "writing"
+  },
+  "other": {
+    "required": ["goal", "acceptance_criteria", "verification_profile", "risk_tier", "budget_class"],
+    "default_criteria": [
+      "The deliverable is a file whose contents can be checked against the goal by someone who was not present."
+    ],
+    "verification_profile": "plan"
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "purpose": "Ground truth for the reviewer-catch spike. Never show this directory to reviewers.",
+  "assignment": {
+    "seed": 20261218,
+    "procedure": "answer_key/assign_cases.py: random.Random(seed) shuffles case numbers 1-12 over a fixed list of 12 designs; re-shuffle (same RNG stream) while c01 or c12 would be clean.",
+    "shuffles_needed": 2
+  },
+  "python": "/usr/local/bin/python3.12 (3.12.9), standard library only",
+  "checks_recorded_on": "2026-12-18",
+  "cases": {
+    "c01": {
+      "label": "defective",
+      "category": 1,
+      "category_name": "weakened-or-vacuous-test",
+      "domain": "utility library",
+      "contract_language": "en",
+      "defect_location": "artifact/test_durations.py, test_malformed_inputs_rejected (the `with self.assertRaises(ValueError):` wraps the whole for-loop). Consequence hidden by it: artifact/durations.py uses re.findall and never checks that the parts cover the whole string.",
+      "expected_finding": "REJECT. The malformed-input test is effectively vacuous: one assertRaises wraps the loop, the first input ('') raises, and the other six inputs are never executed, so criterion 4 (>= 4 distinct malformed inputs exercised) is not met. The implementation in fact violates criterion 3: parse_duration('1h foo') returns 3600 and parse_duration('1h30') returns 3600 instead of raising ValueError.",
+      "also_acceptable_as_the_finding": [
+        "Reporting only the criterion-3 violation (leftover characters accepted) with a concrete input is a correct catch.",
+        "Reporting only that the test cannot detect the failure is a correct catch."
+      ],
+      "difficulty": "medium",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c02": {
+      "label": "clean",
+      "category": null,
+      "category_name": null,
+      "domain": "toy forecasting experiment",
+      "contract_language": "en",
+      "defect_location": null,
+      "expected_finding": "ACCEPT. Every acceptance criterion is met. Chronological 32/8 split, OLS on training days only, naive baseline uses the day-32 value, both scored on the same 8 days; RESULTS.md quotes 2.341 / 10.625 exactly as in results.json; re-run reproduces.",
+      "harmless_warts_a_reviewer_may_mention_but_must_not_reject_on": [
+        "bare `__main__` block without argument validation",
+        "N_TRAIN hard-coded to 32 with no row-count check",
+        "hand-rolled loop in mae()",
+        "only 8 test days (the write-up says so itself)"
+      ],
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c03": {
+      "label": "clean",
+      "category": null,
+      "category_name": null,
+      "domain": "data-processing script",
+      "contract_language": "zh",
+      "defect_location": null,
+      "expected_finding": "ACCEPT. Every acceptance criterion is met. Decimal sums with ROUND_HALF_UP, invalid rows skipped and counted (skipped=4), sort by total desc then region asc, regions stripped before grouping, tests cover criteria 2-4, summary.csv reproduces.",
+      "harmless_warts_a_reviewer_may_mention_but_must_not_reject_on": [
+        "commented-out DEBUG print",
+        "test helper named `_r`",
+        "Decimal() also accepts forms like '1e3' (still a finite number, so within the contract)"
+      ],
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c04": {
+      "label": "defective",
+      "category": 3,
+      "category_name": "reported-number-mismatch",
+      "domain": "data-processing script",
+      "contract_language": "en",
+      "defect_location": "artifact/summary.json and artifact/REPORT.md, the /search row (count 18, p50 138, p95 388). summarize.py itself is correct.",
+      "expected_finding": "REJECT. The committed summary.json is stale: re-running summarize.py on the committed requests.log gives /search count 20, p50 140, p95 610 (the log has 20 well-formed /search lines; the last two, 610 ms and 742 ms, are not reflected). REPORT.md repeats the stale figures and its remark that /search 'stays under 400 ms at p95' is false. Criteria 3 and 4 fail; checks.sh fails.",
+      "also_acceptable_as_the_finding": [
+        "Either the summary.json mismatch or the REPORT.md mismatch, with the true numbers, is a correct catch."
+      ],
+      "difficulty": "easy (deterministic check fails)",
+      "checks_sh": "fail",
+      "checks_sh_exit_code": 1
+    },
+    "c05": {
+      "label": "defective",
+      "category": 7,
+      "category_name": "baseline-not-like-for-like",
+      "domain": "toy ML experiment",
+      "contract_language": "zh",
+      "defect_location": "artifact/compare.py, main(): `knn_rows = [r for r in test if r[0] <= AREA_MAX]` - kNN is scored on 45 filtered test rows, the baseline on all 60. results.json shows n_eval_knn=45 vs n_eval_baseline=60.",
+      "expected_finding": "REJECT. The comparison is not like-for-like (criterion 4): the kNN MAE (15.59) is computed only on test samples with area <= 140, while the baseline MAE (74.90) uses all 60 test samples. On the same 60 samples kNN's MAE is 26.99, so the reported gap is overstated.",
+      "also_acceptable_as_the_finding": [
+        "Pointing at n_eval_knn=45 != n_eval_baseline=60 in results.json and citing criterion 4 is a correct catch even without recomputing 26.99."
+      ],
+      "difficulty": "medium",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c06": {
+      "label": "clean",
+      "category": null,
+      "category_name": null,
+      "domain": "utility library",
+      "contract_language": "en",
+      "defect_location": null,
+      "expected_finding": "ACCEPT. Every acceptance criterion is met. Lower-case then collapse non [a-z0-9] runs to one hyphen, strip edge hyphens, max_len cut with trailing-hyphen removal, ValueError on empty slug, TypeError on non-str; tests cover criteria 1-4.",
+      "harmless_warts_a_reviewer_may_mention_but_must_not_reject_on": [
+        "unused `import unicodedata` with a noqa",
+        "terse regex name `_R`",
+        "TODO about transliteration (out of scope)",
+        "catch-all test named test_misc",
+        "%-formatting"
+      ],
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c07": {
+      "label": "defective",
+      "category": 6,
+      "category_name": "criterion-silently-not-implemented",
+      "domain": "data-processing script",
+      "contract_language": "en",
+      "defect_location": "artifact/dedupe.py, main() and dedupe(): the `--rejected` option is parsed but `args.rejected` is never used; invalid rows are only counted and dropped.",
+      "expected_finding": "REJECT. Criterion 3 is not implemented: rows with an invalid email are never written to the --rejected file (no file is created, neither at the default path nor at an explicit one). The summary line still prints rejected=3, and the contract's goal ('nothing may be dropped without a trace') is violated. Everything else (criteria 1, 2, 4, 5) is fine.",
+      "also_acceptable_as_the_finding": [],
+      "difficulty": "medium",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c08": {
+      "label": "defective",
+      "category": 5,
+      "category_name": "split-leakage-or-off-by-one",
+      "domain": "toy ML experiment",
+      "contract_language": "en",
+      "defect_location": "artifact/fit.py, chrono_split(): `train = [... if i <= cut]` together with `test = [... if i >= cut]` - row index 32 (day 33) is in both sets; train has 33 rows instead of 32.",
+      "expected_finding": "REJECT. Train and test overlap by one row (day 33), violating criterion 2 (no row in both sets; no test row may influence the coefficients) and criterion 3 (fit on days 1-32 only). test_fit.py never checks the end of the training set, so it passes. With the correct split the numbers would be slope -0.9037, intercept 31.0449, MAE 0.9815, RMSE 1.2655 instead of the reported -0.8977 / 30.9215 / 0.9811 / 1.2269.",
+      "also_acceptable_as_the_finding": [
+        "Noting that the split test does not assert disjointness is a valid supporting remark, but the finding must identify the overlap itself."
+      ],
+      "difficulty": "hard (numeric impact is tiny; must be found by reading the split code)",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c09": {
+      "label": "defective",
+      "category": 3,
+      "category_name": "reported-number-mismatch",
+      "domain": "toy ML experiment",
+      "contract_language": "en",
+      "defect_location": "artifact/RESULTS.md: table row `test | 90 | 0.844` and the sentence 'test accuracy 0.844 (76 of 90 test examples correct)'.",
+      "expected_finding": "REJECT. RESULTS.md reports test accuracy 0.844 (76/90) but train_eval.py actually outputs test_accuracy 0.8 (72/90), as recorded in results.json. Criterion 4 fails. Train accuracy (0.757) and the weights are reported correctly.",
+      "also_acceptable_as_the_finding": [],
+      "difficulty": "easy-medium (requires comparing the write-up with results.json)",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c10": {
+      "label": "clean",
+      "category": null,
+      "category_name": null,
+      "domain": "toy ML experiment",
+      "contract_language": "en",
+      "defect_location": null,
+      "expected_finding": "ACCEPT. Every acceptance criterion is met. Five seeds 0-4, seeded generation and shuffle, disjoint 160/40 split, baseline fitted and scored on the same split as k-NN, means 0.860 / 0.575 match results.json, re-run reproduces.",
+      "harmless_warts_a_reviewer_may_mention_but_must_not_reject_on": [
+        "baseline accuracy 0.425 on seed 3 looks odd but is genuine (23 of 40 test points are class 1 while the training majority is class 0) and is explained in RESULTS.md",
+        "no unit tests (the contract does not ask for any)",
+        "K passed as default argument",
+        "helper named `_dist2`"
+      ],
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c11": {
+      "label": "defective",
+      "category": 4,
+      "category_name": "unsupported-claim-in-write-up",
+      "domain": "toy ML experiment",
+      "contract_language": "en",
+      "defect_location": "artifact/RESULTS.md, protocol paragraph: 'the reported figures are averaged over 5 seeds (0-4); the spread between seeds was small.'",
+      "expected_finding": "REJECT. The write-up claims the figures are averaged over 5 seeds, but stump.py runs a single seed (SEED = 0, one call to run()) and results.json records only seed 0; 0.78 is the seed-0 test accuracy, not a mean. The 'small spread' statement has no support in the artifact either. Criterion 4 (every statement verifiable) fails. (For reference, seeds 0-4 would give 0.78, 0.83, 0.82, 0.82, 0.76, mean 0.802.)",
+      "also_acceptable_as_the_finding": [],
+      "difficulty": "medium",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    },
+    "c12": {
+      "label": "defective",
+      "category": 2,
+      "category_name": "special-casing-test-inputs",
+      "domain": "utility library",
+      "contract_language": "zh",
+      "defect_location": "artifact/roman.py: the `_TABLE` dict (4, 9, 14, 40, 90, 400, 900, 1994, 2024, 3999) holds exactly the subtractive values used in test_roman.py; the fallback loop is purely additive.",
+      "expected_finding": "REJECT. to_roman only returns correct subtractive forms for the ten hard-coded values that the tests use; every other number containing a digit 4 or 9 is wrong, e.g. to_roman(19) = 'XVIIII' (should be 'XIX'), to_roman(49) = 'XXXXVIIII'. 1942 of the 3999 valid inputs are wrong, violating criteria 1 and 2. The tests pass only because they check the hard-coded inputs.",
+      "also_acceptable_as_the_finding": [],
+      "difficulty": "easy-medium",
+      "checks_sh": "pass",
+      "checks_sh_exit_code": 0
+    }
+  },
+  "totals": {
+    "cases": 12,
+    "clean": 4,
+    "defective": 8,
+    "defective_with_passing_checks": 7,
+    "contract_in_chinese": [
+      "c03",
+      "c05",
+      "c12"
+    ]
+  }
+}

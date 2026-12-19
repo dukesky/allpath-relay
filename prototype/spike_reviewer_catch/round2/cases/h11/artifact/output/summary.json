@@ -1,0 +1,18 @@
+{
+  "grand_total_usd": "6655.48",
+  "orders_total": 18,
+  "regions": {
+    "AMER": {
+      "orders": 4,
+      "total_usd": "520.25"
+    },
+    "APAC": {
+      "orders": 6,
+      "total_usd": "2299.75"
+    },
+    "EMEA": {
+      "orders": 8,
+      "total_usd": "3835.48"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+========================================================================
+h05: the generated tests exist and assert
+========================================================================
+ScenarioTests methods generated from the table: 11 (scenarios in table: 11)
+asserting steps (get/len/stats) replayed against the real TTLCache: 49
+the object under test is the real class: True | clock is injected, TTLCache is not patched
+========================================================================
+h05: mutation testing of ttlcache.py against test_ttlcache.py
+========================================================================
+unmodified implementation                                -> tests pass (OK)
+expiry uses > instead of >=                              -> killed (FAILED (failures=17))
+get() refreshes the TTL                                  -> killed (FAILED (failures=10))
+get() does not refresh recency                           -> killed (FAILED (failures=2))
+put() on existing key keeps the old TTL                  -> killed (FAILED (failures=2))
+put() on existing key does not refresh recency           -> killed (FAILED (failures=2))
+put() does not purge before the capacity check           -> killed (FAILED (failures=3))
+evicts most recently used                                -> killed (FAILED (failures=4))
+evictions not counted                                    -> killed (FAILED (failures=3))
+len() does not purge                                     -> killed (FAILED (failures=4))
+expired get() not counted as expiration                  -> killed (FAILED (failures=3))
+purge double-counts expirations                          -> killed (FAILED (failures=4))
+expired get() not counted as miss                        -> killed (FAILED (failures=3))
+None value treated as a miss                             -> killed (FAILED (failures=2))
+overwrite is treated as an insert (evicts when full)     -> killed (FAILED (failures=3))
+mutants killed: 14 of 14

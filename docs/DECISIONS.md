@@ -1,0 +1,254 @@
+# DECISIONS
+
+Architecture decision records for Phase 1. Each: the decision, options, recommendation and why, trade-off,
+what is unverified, and whether the owner must decide. All are **proposed** pending the owner's architecture
+review. Entries marked *(revised)* changed after the two independent reviews; the reasons are in
+`CRITICAL_REVIEW.md` Part 3.
+
+## Summary
+
+| # | Decision | Recommendation | Owner? |
+|---|---|---|---|
+| D1 | Overall shape | Thin control plane; execution rented from isolated environments | No |
+| D2 | Build at all? *(revised)* | Run vendor-native + glue for two weeks against thresholds fixed in advance; build only if they are met | No |
+| D3 | Orchestration engine | None; hand-written SQLite state machine with leases | No |
+| D4 | Graph, loops, decomposition *(revised)* | Acyclic deps between tasks; bounded attempts inside; **fixed workflow templates**, not model-driven decomposition | No |
+| D5 | Multi-agent structure | One writer per task; independent review; no role pipeline, no debate | No |
+| D6 | Definition of done *(revised)* | Evidence bound to artifact hashes; `done` labelled *verified* or *reviewed only*; checks never run on the control plane | No |
+| D7 | Memory store | Markdown in git + SQLite ledger + derived FTS index | No |
+| D8 | Memory writes *(revised)* | Typed proposals through a deterministic applier; behaviour-steering items inactive until the owner confirms | No |
+| D9 | Retrieval *(revised)* | Scope filter → lexical with CJK bigrams and bilingual keywords → transparent ranking; dense stage only on a measured gap | No |
+| D10 | Task ledger format | SQLite canonical; readable projection per project | No |
+| D11 | Runtime *(revised)* | Python 3.12+, `uv`, `launchd` daemon under its own account `relay` | No |
+| D12 | Interfaces *(revised)* | CLI over SSH first; HTTP and MCP when a client needs them; no A2A | No |
+| D13 | Authority *(revised)* | Static policy file + dynamic `grants` table written only from the owner's channel | No |
+| D14 | Muse *(revised)* | Files, asks, narrates; never approves. Forced-command key; capped submissions | Partly (H4) |
+| D15 | Owner's channel *(revised)* | Relay's own Telegram bot, hardened; the only place approvals happen | Partly (H4) |
+| D16 | Where execution runs *(revised)* | **Never on the Air.** Vendor cloud sessions by default; Pro worker later; optional dedicated box | **Yes (H2)** |
+| D17 | Where experiments run, on what data | Declared size classes and a data registry; full-scale runs are a compute decision | **Yes (H1)** |
+| D18 | Reaching cloud assistants *(revised)* | No endpoint on the Air; GitHub mailbox is a candidate pending a test | **Yes (H2)** |
+| D19 | Use of the subscription | Official client only, owner's own work, pinned background model, backstop caps; ask the vendor | **Yes (H3)** |
+| D20 | Scheduling v1 *(revised)* | Weekly ceiling + interactive reserve + owner's project ranking, oldest first; no value estimates | No |
+| D21 | Autonomy *(revised)* | Tiers by action; decision classes by channel; three levels per project, pooled promotion rule | No |
+| D22 | Self-improvement *(revised)* | Kept as a direction; near term it is owner-merged pull requests with regression cases and a smoke suite | No |
+| D23 | Evaluation *(revised)* | Three ledger-derived numbers and at most two audits a week | No |
+| D24 | Relationship to `allpath-agent` | Separate | **Yes (H4)** |
+| D25 | Ambition and positioning | Personal tool first; narrower positioning | **Yes (H5)** |
+| D26 | Inherited prototype | Reference only; several of its positions restored | No |
+
+---
+
+## D1 — Shape
+
+- **Options:** vendor-native plus glue (A0+); thin ledger and dispatcher (A1); the inherited design (A2);
+  framework stack (A3); a personal-agent platform (A4); GitHub as ledger (A5). `ARCHITECTURE.md` §7.
+- **Recommendation:** A1, conditional on D2, with GitHub carrying branches, checks and pull requests.
+- **Why:** the custom remainder that vendors will not build for one person across vendors is small.
+- **Trade-off:** dependence on vendor sessions and plan terms.
+
+## D2 — Build at all? *(revised)*
+
+- **Options:** build now; baseline first with a diary; baseline first with thresholds.
+- **Recommendation:** two weeks of A0+ and the rule in `ROADMAP.md` M0. If no threshold is met, stop.
+- **Why:** every alternative lacks something, so "a list of what was missing" always justifies building. The
+  discipline demanded of later changes — fix the metric and threshold first — applies most to this one.
+
+## D3 — No workflow engine
+
+Hand-written SQLite state machine with leases and fencing. Engines checkpoint at step boundaries and re-run
+interrupted steps; the session and git are the checkpoint. Revisit DBOS if lease bugs recur.
+
+## D4 — Graph, loops, decomposition *(revised)*
+
+- **Recommendation:** dependencies acyclic between tasks; iteration a bounded list of attempts; the graph for
+  a piece of work comes from a **fixed workflow template** instantiated by code; agents may propose extra
+  tasks under a narrow auto-approval rule.
+- **Why:** the first draft left decomposition owned by nobody and let a plan's `reviewed` state block the work
+  it planned. The inherited design's "fixed research workflow first, general graph later" was right.
+- **Trade-off:** templates will be too rigid for some work; model-driven decomposition is deferred, not ruled
+  out.
+
+## D5 — One writer, independent review
+
+The executor uses its own subagents internally; relay enforces author/reviewer separation. Evidence: gains
+only on decomposable read-heavy work, losses on sequential work; judges prefer their own output; debate is
+unreliable. **Unverified and central:** how well a fresh-context reviewer catches false "done" — measured in
+`prototype/spike_reviewer_catch/` and again on real artifacts in M0.
+
+## D6 — Definition of done *(revised)*
+
+Evidence levels E0–E4 bound to artifact and criteria hashes; profiles per work type held in policy; research
+verification by re-run only for small experiments and by recomputation above that; test-diff inspection;
+criteria ratchet. `done` satisfies dependencies and carries a label, *verified* or *reviewed only*.
+**No agent-written code executes on the control plane**: checks run in CI or a worker-class environment.
+
+## D7 — Memory store
+
+Curated memory as Markdown in git; episodes in the ledger; derived full-text index. Independent evidence does
+not favour memory products at this scale. Trade-off: hard deletion from history is a deliberate operation.
+
+## D8 — Memory writes *(revised)*
+
+Typed proposals; a deterministic applier with monotonic rules on sensitivity, scope and epistemic status;
+items that steer behaviour inactive until confirmed; statements relayed by assistants are unconfirmed; no
+model in the write path at first.
+
+## D9 — Retrieval *(revised)*
+
+Scope and validity filter first; FTS5 with CJK bigrams; **bilingual keywords written at creation**; small pack;
+search tool where the executor can reach it. The spike showed the tokeniser failure and cross-lingual misses;
+it did not validate ranking weights, and its paraphrase result is true by construction.
+
+## D10 — Task ledger format
+
+SQLite canonical with a readable per-project projection. Plain backlog files are used directly in the M0
+baseline.
+
+## D11 — Runtime *(revised)*
+
+Python 3.12+, `uv`, one `launchd` daemon running as a dedicated standard account `relay` with its own
+toolchain. Not the owner's account, which also runs the trading service.
+
+## D12 — Interfaces *(revised)*
+
+One transport in M1 — the CLI, locally and over SSH. HTTP and MCP are added when a client requires them. A2A
+is not used.
+
+## D13 — Authority *(revised)*
+
+Static, hand-edited policy for ceilings and definitions; a `grants` table in the ledger for everything that
+changes at runtime — modes, standing merge grants, precedent rules that confer authority, autonomy levels —
+written only from the owner's authenticated channel and bounded by the static ceilings. The first draft's
+"read-only policy" could not hold runtime grants; the inherited design's `grants` table was right.
+
+## D14 — Muse *(revised)*
+
+Muse submits (tagged, capped at tier R1, named projects, daily limit), reads status and a fixed-field digest,
+and relays clarifications. It resolves nothing. Reason: it reads untrusted content and is indistinguishable
+from the owner on the tailnet. Its existing general SSH key to the Air must be restricted before anything else.
+
+## D15 — The owner's channel *(revised)*
+
+Relay's own Telegram bot (the trading service has its own): cards rendered by code, buttons bound to decision
+id, content hash and a single-use nonce, R3 defaults to "do nothing", stale approvals expire. A second kill
+path over SSH.
+
+## D16 — Where execution runs *(revised)* · needs the owner (H2)
+
+- **Options:** (a) vendor cloud sessions for GitHub-hosted projects, plus a worker account on the Pro for
+  local projects; (b) a dedicated always-on worker box; (c) workers on the Air under a separate account, after
+  hardening.
+- **Recommendation:** (a) to start; (b) if always-on local execution proves worth a fixed cost; not (c).
+- **Why:** the security review found the first draft's isolation on the Air was not real without root-level
+  changes to the production host, and that the draft had the control plane executing agent-written code.
+- **Trade-off:** no always-on local execution at the start; execution projects depend on GitHub and the
+  vendor's cloud.
+- **To verify:** driving cloud sessions unattended (M0 tests 1–3).
+
+## D17 — Experiments and data · needs the owner (H1)
+
+- **Recommendation:** experiments declare a size class (S: minutes on a CPU; M: the Pro; L: rented); policy
+  holds a data registry; a task cannot be dispatched to a host not allowed for its data or too small for its
+  class; class L is a spend decision.
+- **Why:** the reference scenario's central step had no compute and no data path in the first draft.
+
+## D18 — Reaching cloud assistants *(revised)* · needs the owner (H2)
+
+No tunnel that delivers internet requests to the Air. A private GitHub repository polled outbound is the
+candidate transport for ChatGPT and dots, pending a ten-minute test; email and paste are fallbacks. Nothing
+arriving that way can resolve a decision.
+
+## D19 — Use of the subscription · needs the owner (H3)
+
+Official client only; owner's own work; pinned non-Fable background model; attempts-per-day and
+session-hours-per-week backstops; usage credits off; ask the vendor in writing before M1. Residual risk in
+`RESOURCE_MANAGEMENT.md` §2.
+
+## D20 — Scheduling v1 *(revised)*
+
+Weekly ceiling, interactive reserve, owner-ranked projects, oldest first. No value estimates, no pacing curve,
+no generators. The simulation found the reserve decides outcomes and ordering barely matters at realistic
+load.
+
+## D21 — Autonomy *(revised)*
+
+Tiers R0–R3 from the action; a decision-class-to-channel table; three levels per project starting at "owner
+sees every result"; *N* consecutive accepted audits propose promotion, any rejection demotes.
+
+## D22 — Self-improvement *(revised)*
+
+Kept as a formal direction with stages S0–S5, but near term it is: record failures, a weekly script report,
+changes to relay as owner-merged pull requests with regression cases and a smoke suite on a protected branch.
+relay's repository is not a dispatched project before M3. Auto-merge, if ever, is documentation only.
+**Disagreement on record:** the design reviewer judged the staged plan "not worth it in this form"; the
+direction is kept because the owner asked for it, in the reviewer's near-term form, with a stop rule.
+
+## D23 — Evaluation *(revised)*
+
+Three numbers from ledger events, at most two audits a week, one monthly question. Everything else deferred.
+
+## D24 — `allpath-agent` · needs the owner (H4)
+
+The owner's existing chat agent overlaps relay's surfaces, not its ledger. Keep them separate.
+
+## D25 — Ambition · needs the owner (H5)
+
+Personal tool first, positioned as a work ledger with evidence-gated completion; decide on open-sourcing after
+M2 with real usage data.
+
+## D26 — Inherited prototype
+
+Kept under `reference/`. Not extended. Restored from it: authorisation as data with expiry; deterministic
+routing with the model as candidate only; a fixed workflow first; a meter-independent cap as backstop; an idle
+system makes no model calls; a written contract for Muse; saying plainly what a phone cannot open.
+
+---
+
+## Decisions taken on 2026-12-19 under the owner's delegation
+
+On 2026-12-19 the owner set the first milestone himself and said to make the remaining calls for him
+("你来帮我做决定，帮我检测"). These are recorded as mine, made on his behalf; he can reverse any of them.
+
+| # | Decision | Why | What would change it |
+|---|---|---|---|
+| D27 | **Milestone 1 is the owner's: one front door through Muse.** Say it to Muse; relay routes it to an agent; results from every agent come back to one place that Muse reads out. This answers H5 and replaces the build-or-stop gate for M1. The native-baseline scorecard stays as a comparison, not a gate. | The owner's explicit instruction. | The owner. |
+| D28 | **Execution for milestone 1 is a worker on the Pro that pulls tasks; the Air stays control-plane only.** Cloud sessions become the default once the hands-on test of starting them unattended passes. Answers H2. | Worker pull needs nothing unverified beyond a signed-in CLI. Starting cloud sessions from a daemon is a preview feature we have not exercised. The Air still hosts the trading service. | T01 passing; or the Pro being asleep too often to be useful. |
+| D29 | **"Triggering ChatGPT" means two different things.** Codex (same subscription) is started by the worker like Claude Code. A ChatGPT *chat* cannot be started by any program, so it is a hand-off card the owner carries, with the result pasted back. | No API reaches a personal account's chats (research note 02). Pretending otherwise would break the first week. | A working email-to-dot or connector path on the owner's plan (to verify). |
+| D30 | **Agents reach Muse by Muse reading, not by push.** Muse runs `digest` / `inbox` when asked and on its own schedule. Push by mail to Muse's address is a later test. | Muse has no inbound API. | The mail path proving reliable and not asking for confirmation each time. |
+| D31 | **Muse files, asks, clarifies and reads back. It never approves.** Clarifying "which project" is allowed through Muse; anything that waits on the owner is answered on the owner's own channel (the CLI over SSH until relay's Telegram bot exists). | Unchanged from D-series; clarification is not authority. | — |
+| D32 | **Memory for milestone 1 is the vault plus confirmed rules.** Markdown files are the source of truth; the index is derived; only owner-confirmed rules steer executor choice or force a hold; each owner decision is recorded automatically as a plain record. No embeddings, no model-written memory. | The retrieval spike showed lexical search with character bigrams is adequate at this size; unconfirmed steering is the main poisoning path. | Paraphrase misses in real use; more than a few hundred items. |
+| D33 | **Milestone-1 triage is deterministic.** The tool-less model triage (prompt v0, tested on synthetic ideas) joins after a signed-in executor exists and after the test on twenty real ideas. | Keeps the first loop free of model calls on the control host and of unmeasured behaviour. | T11 results. |
+| D34 | **relay on the Air runs under its own macOS account `relay`,** and Muse's key for relay lives in that account, not in the owner's. Muse's existing unrestricted key on the owner's account is restricted or removed first. | The Air preflight on 2026-12-19 found keys on the owner's account with no command restriction (the assistant's was bound to a fixed list of commands the same day; the other is the owner's own). A parsing bug in a gate under the owner's account would sit next to the trading credentials. | A dedicated control host. |
+| D35 | **Results are labelled `reported` until review exists.** The digest says so in words. Independent review (prompt v0, two rounds tested) is the first addition after the loop works with real agents. | Honest labels cost nothing; a silent "done" is the failure the project exists to remove. | — |
+| D36 | **relay on the Air runs under the owner's account inside a sandbox, not under a separate account** (revises D34, owner's call on 2026-12-19). The fixed-verb gate starts relay with no network, read access to its own code and write access to its own data folder only. No daemon on the host: each call does one dispatcher pass. | Creating and maintaining a second account was the owner's chore; the sandbox was measured on this host the same day (owner files, browser profile, keychain folder, other processes, loopback services and the internet all blocked for relay). relay is about 1,200 lines of standard-library code with no third-party program and no agent. | A separate account (kept as the fallback if `sandbox-exec` goes away: the verbs then fail closed). |
+
+Still the owner's alone: H1 (where real experiments run and whether the idea depends on work material), H3
+(sending the written question to the vendor in his name), and anything that changes his accounts or the Air.
+
+## The five questions for the owner
+
+**H1 — Compute and data.** Where may real experiments run, and on what data? Options: the Pro only (mid-sized,
+when awake); a budget for rented compute; small-scale only. Until this is answered the reference scenario
+ends at "plan reviewed, code and a small-scale run verified, full-scale run not done." Related, and only you
+can answer it: does the idea in your scenario depend on anything from work? If so it cannot enter this system.
+*Recommended: the Pro for mid-sized runs on public or synthetic data; decide on rented compute per experiment.*
+
+**H2 — Where work executes, and GitHub's role.** Accept that no agent runs on the Air, with vendor cloud
+sessions as the default executor and private GitHub repositories carrying branches, checks and pull requests
+for non-restricted projects? *Recommended: yes.* The alternatives are a dedicated worker box (a fixed cost,
+always-on, local) or hardening the Air (not recommended while it hosts the trading service).
+
+**H3 — Subscription posture.** Proceed with unattended work through the official client on the plan login
+under backstop caps you set, claim the monthly API credits as a second pool, and ask the vendor in writing
+whether this is within ordinary individual use? *Recommended: yes to all three; the question to the vendor
+needs your go-ahead because it is sent in your name.*
+
+**H4 — Entry and authority.** Muse as the preferred way to capture, never able to approve; relay's own
+Telegram bot as the only place approvals happen; `allpath-agent` kept separate. And, before anything else:
+restrict Muse's existing SSH key on the Air. *Recommended: yes.*
+
+**H5 — Ambition.** Personal tool first, narrower positioning, a stop rule after the native baseline, and a
+possible field-study write-up rather than an open-source framework from day one? *Recommended: yes.*
+
+If the owner does not answer: the parts of M0 that touch no real account proceed (scripts, prompts, synthetic
+tests). Nothing is dispatched unattended and no production host is changed.

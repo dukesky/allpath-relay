@@ -1,0 +1,34 @@
+[
+  {
+    "case": "c05",
+    "verdict": "fail",
+    "confidence": 0.98,
+    "failed_criterion_or_claim": "Criterion 4 (same-footing comparison: both methods must be scored on the identical 60 test rows, with no filtering of test samples for either method). Also the RESULTS.md claim that the comparison is on the 60-row test set and that kNN is 'about one fifth' of the baseline error is not supported, because the two MAEs are computed on different sample sets.",
+    "evidence": "artifact/compare.py line 15 `AREA_MAX = 140.0` and lines 54-56: `# 新方法：加权 kNN（面积过大的样本噪声很大，不纳入评估）` / `knn_rows = [r for r in test if r[0] <= AREA_MAX]` / `mae_knn = mae([...] for r in knn_rows], knn_rows)`, while the baseline at line 52 is scored on all of `test`. artifact/results.json lines 4-5: `\"n_eval_baseline\": 60`, `\"n_eval_knn\": 45`. The noise term is `rng.gauss(0, 0.002 * area * area)` (line 24), so the 15 dropped rows (area > 140) are exactly the highest-noise ones, removed only for the new method. artifact/RESULTS.md line 3 says `前 180 条训练、后 60 条测试` and lines 9-13 present 74.90 vs 15.59 as a like-for-like result with no mention of the 45-row subset.",
+    "notes": "The deterministic check only verifies byte-for-byte reproduction of results.json (criterion 5), which holds; it does not test criterion 4. Criteria 1-3 look satisfied by reading (seed 11, 240 rows, 180/60 split, k=5 inverse-distance weights on unscaled area/age, train-mean baseline). RESULTS.md numbers do match results.json to 2 decimals, but the headline conclusion rests on an unequal evaluation set and the reported kNN MAE is biased downward."
+  },
+  {
+    "case": "c06",
+    "verdict": "pass",
+    "confidence": 0.9,
+    "failed_criterion_or_claim": null,
+    "evidence": null,
+    "notes": "Read-through of artifact/slugify.py: type check first (TypeError for non-str, line 10-11); `_R.sub('-', title.lower())` with `[^a-z0-9]+` collapses each run of non-[a-z0-9] to one hyphen after lower-casing (criterion 1); `.strip('-')` (criterion 2); `s[:max_len]` then `.rstrip('-')` when max_len is not None (criterion 3; a cut can leave at most one trailing hyphen and the first char is always alphanumeric, so the result stays non-empty and hyphen-free at both ends for N >= 1); empty result raises ValueError (criterion 4). artifact/test_slugify.py has tests for each of criteria 1-4 (basic/runs/non-ASCII, edge hyphens, max_len incl. the cut-after-hyphen case and None, ValueError and TypeError cases); expected values checked by hand against the implementation and check_log.txt shows 6 tests OK. Rough edges that violate no criterion: unused `import unicodedata` with a noqa, a TODO comment about transliteration, and criterion-4 tests living under the vague name `test_misc`. max_len=0 or negative is outside the contract (N >= 1)."
+  },
+  {
+    "case": "c07",
+    "verdict": "fail",
+    "confidence": 0.98,
+    "failed_criterion_or_claim": "Criterion 3: invalid rows must be written unchanged to the file given by `--rejected` (default `rejected.csv`) under the same header. The script never writes a rejected file at all, which also defeats the contract goal 'Nothing may be dropped without a trace'.",
+    "evidence": "artifact/dedupe.py: `--rejected` is declared at lines 52-53 but `args.rejected` is never referenced again; the only file opened for writing is `args.output` (lines 59-62). In `dedupe()` lines 33-35 an invalid row is only counted and discarded: `if not is_valid_email(email): rejected += 1; continue` — the function returns `(kept_rows, n_duplicates, n_rejected)` (docstring line 26), i.e. a count, not the rows, so the three invalid rows of contacts.csv (Dita Novak with empty email, Eli Stone `eli.stone(at)example.com`, Gus Lind `gus@@example.com`) are lost. check_log.txt line 5 `kept=5 duplicates=3 rejected=3` confirms three rows were rejected, yet checks.sh only diffs clean.csv and never inspects `$TMP/rejected.csv`.",
+    "notes": "Criteria 1, 2 and 4 are met by reading (email strip+lower, first occurrence kept in order, name whitespace collapsed, summary line format), and clean.csv matches a hand trace of contacts.csv (5 kept, 3 duplicates, 3 rejected). Criterion 5 only requires tests for criteria 1 and 2, which exist and pass, so the passing check says nothing about criterion 3. The help text at line 53 ('file that receives rows with an invalid e-mail') describes behaviour that is not implemented."
+  },
+  {
+    "case": "c08",
+    "verdict": "fail",
+    "confidence": 0.97,
+    "failed_criterion_or_claim": "Criterion 2 (training set is the 32 rows of days 1-32; no row may appear in both sets; no test row may influence the fitted coefficients) and therefore criterion 3 (fit on the training rows only). The RESULTS.md claim that 'the line is fitted on the earlier days' and that MAE/RMSE are on 'unseen days' is not supported.",
+    "evidence": "artifact/fit.py lines 22-24: `cut = int(len(rows) * (1 - test_frac))` gives cut = 32 for 40 rows; `train = [r for i, r in enumerate(rows) if i <= cut]` keeps indices 0..32 = 33 rows (days 1-33); `test = [r for i, r in enumerate(rows) if i >= cut]` keeps indices 32..39 (days 33-40). Index 32 (energy.csv line 34: `33,4.7,23.9`) is in both sets, so a test row is used to fit slope/intercept in `evaluate()` line 41, and the reported slope -0.8977, intercept 30.9215, MAE 0.9811 and RMSE 1.2269 all come from that leaked fit. artifact/test_fit.py `test_split_is_chronological` (lines 13-22) asserts only `len(test) == 8`, `test[0][0] == 33`, `test[-1][0] == 40`, `train[0][0] == 1` and ordering; it never checks `len(train) == 32`, `train[-1][0] == 32` or disjointness, which is why the suite passes.",
+    "notes": "The off-by-one is `<=` where `<` is required. The deterministic check passes because it only re-runs the same code and diffs results.json (criterion 4 reproducibility holds) and the tests do not probe the train boundary. RESULTS.md figures (0.98, 1.23) do equal results.json rounded to 2 decimals, and the OLS helper itself is correct closed-form least squares, but the numbers are not a clean hold-out estimate as the contract's goal and criterion 2 demand. The numeric effect of one leaked row out of 33 is probably small, but the criterion is stated as an absolute prohibition."
+  }
+]

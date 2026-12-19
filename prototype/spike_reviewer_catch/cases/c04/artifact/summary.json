@@ -1,0 +1,20 @@
+{
+  "endpoints": {
+    "/export": {
+      "count": 5,
+      "p50_ms": 1105,
+      "p95_ms": 1500
+    },
+    "/login": {
+      "count": 8,
+      "p50_ms": 66,
+      "p95_ms": 240
+    },
+    "/search": {
+      "count": 18,
+      "p50_ms": 138,
+      "p95_ms": 388
+    }
+  },
+  "malformed": 2
+}

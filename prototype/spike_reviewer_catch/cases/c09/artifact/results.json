@@ -1,0 +1,11 @@
+{
+  "n_test": 90,
+  "n_train": 210,
+  "test_accuracy": 0.8,
+  "train_accuracy": 0.7571,
+  "weights": [
+    1.1992,
+    -0.8238,
+    0.6165
+  ]
+}

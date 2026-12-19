@@ -1,0 +1,43 @@
+{
+  "name": "dev",
+  "control": [
+    "ssh",
+    "-F",
+    "/dev/null",
+    "-i",
+    "<path to the worker's own key>",
+    "-o",
+    "IdentitiesOnly=yes",
+    "-o",
+    "IdentityAgent=none",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=15",
+    "<user>@<control-host>"
+  ],
+  "executors": {
+    "selftest": {
+      "argv": [
+        "/usr/bin/python3",
+        "<repo>/m1/deploy/selftest_executor.py"
+      ],
+      "timeout_seconds": 60
+    },
+    "claude": {
+      "argv": [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "sonnet",
+        "--restricted",
+        "--tools",
+        "",
+        "--strict-mcp-config"
+      ],
+      "timeout_seconds": 600
+    }
+  }
+}

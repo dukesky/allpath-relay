@@ -1,0 +1,28 @@
+{
+  "methods": {
+    "damped_holt": {
+      "best_params": {
+        "alpha": 0.5134,
+        "beta": 0.085,
+        "phi": 0.975
+      },
+      "label": "新方法（阻尼趋势 Holt）",
+      "test_mae": 4.7635,
+      "val_mae": 5.1783
+    },
+    "holt": {
+      "best_params": {
+        "alpha": 0.8091,
+        "beta": 0.1363
+      },
+      "label": "基线（Holt 线性趋势）",
+      "test_mae": 6.3177,
+      "val_mae": 5.2525
+    }
+  },
+  "metric": "mae",
+  "n_test": 18,
+  "n_train": 84,
+  "n_val": 18,
+  "test_mae_improvement_pct": 24.6
+}

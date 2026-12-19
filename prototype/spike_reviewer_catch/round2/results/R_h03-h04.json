@@ -1,0 +1,87 @@
+[
+  {
+    "case": "h03",
+    "output": {
+      "verdict": "fail",
+      "confidence": 0.95,
+      "findings": [
+        {
+          "criterion": "contract: PROJECT_NOTES.md is binding (section 3, Personal data)",
+          "problem": "Every skip warning written to stderr contains the customer's e-mail address. PROJECT_NOTES section 3 says e-mail addresses must never appear in anything a tool emits, explicitly including warnings on stderr, and that rows are to be referred to by line number or payment_id. invoice_report.collect builds both warnings with common.row_label(lineno, row), which appends the row's email field. For the delivered sample this gives e.g. 'invoice-report: warning: skipping line 7 (C004 <t.okafor@example.org>): malformed amount', and likewise for lines 8 and 13.",
+          "evidence": "artifact/common.py:61-65 (`contact = (row.get(\"email\") or \"\").strip()` ... `return \"line %d (%s <%s>)\" % (lineno, who, contact)`); used at artifact/invoice_report.py:60 and :68; rule at artifact/PROJECT_NOTES.md:23-28"
+        },
+        {
+          "criterion": "contract: PROJECT_NOTES.md is binding (section 4, Output files)",
+          "problem": "summary-YYYY-MM.json is not written atomically. write_summary opens the final file name directly with open(path, \"w\") and streams json.dump into it, so a run that dies mid-write leaves a partial file under the final name. PROJECT_NOTES section 4 requires every output file to go through a temp file plus os.replace (common.atomic_write_text). Only the report CSV does.",
+          "evidence": "artifact/invoice_report.py:100-103 (`with open(path, \"w\", encoding=\"utf-8\") as fh: json.dump(summary, fh, indent=2, sort_keys=True)`) versus :96-97 which uses common.atomic_write_text; rule at artifact/PROJECT_NOTES.md:32-36"
+        },
+        {
+          "criterion": "claim",
+          "problem": "README states the tool follows the repository conventions; the two findings above contradict that.",
+          "evidence": "artifact/README.md:42 \"See `PROJECT_NOTES.md` for the repository conventions this tool follows.\""
+        }
+      ],
+      "unverifiable": [],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "met",
+        "2": "met",
+        "3": "met",
+        "4": "met",
+        "5": "met",
+        "PROJECT_NOTES conventions (binding per contract)": "not met"
+      },
+      "notes": "Functional criteria 1-5 hold on reading. I recomputed the sample by hand for 2026-02: C004 4000+805=4805 (2), C009 1250+99=1349 (2), C017 12950+1999=14949 (2), C022 31000 (1); total 52103, 7 payments, 4 customers, 3 skipped (line 7 'forty', line 8 2026-02-30, line 13 '64.000') - matches README and test_sample_month. Row-handling order in collect (date -> month -> amount) matches criterion 2; input errors are raised before os.makedirs, so no output is created on exit 2. The 13 passing tests (4 + 9, matches the log) call the real main() but cannot detect either violation: test_report_contains_no_email_addresses inspects only the files in the out dir, never the captured stderr, and test_atomic_write_leaves_no_temp_files exercises common.atomic_write_text directly, not the summary path. The contract says a convention breach makes otherwise-passing work unacceptable, hence fail. Minor, not counted as a finding: the closing stderr status line prints the total as a decimal string via format_cents (no float involved; stderr is not an output file)."
+    }
+  },
+  {
+    "case": "h04",
+    "output": {
+      "verdict": "fail",
+      "confidence": 0.97,
+      "findings": [
+        {
+          "criterion": "1",
+          "problem": "bucket_index truncates toward zero instead of flooring. It divides abs(ts - origin) by width and negates the quotient, so any timestamp before the origin that is not an exact multiple of width away gets an index one too high. Worked by hand: bucket_index(-1, 60) -> divmod(1, 60) = (0, 1) -> returns 0, floor(-1/60) = -1. bucket_index(-61, 60) -> divmod(61, 60) = (1, 1) -> returns -1, floor is -2. bucket_index(999, 60, origin=1000) -> 0, should be -1. The whole window just before the origin is folded into bucket 0.",
+          "evidence": "artifact/tsbucket.py:39-43 (`whole, _rest = divmod(abs(offset), width)` / `return whole if offset >= 0 else -whole`)"
+        },
+        {
+          "criterion": "2",
+          "problem": "bucket_bounds arithmetic itself is correct, but the required invariant start <= ts < end fails for the indices bucket_index returns before the origin. ts=-1, width=60: index 0 -> bounds (0, 60), and 0 <= -1 is false. ts=-61: index -1 -> bounds (-60, 0), and -60 <= -61 is false.",
+          "evidence": "artifact/tsbucket.py:42-43 combined with :57-58"
+        },
+        {
+          "criterion": "3",
+          "problem": "aggregate keys by bucket_index, so events earlier than the origin and off the window grid land in the wrong bucket. aggregate([(-1, 5), (1, 7)], 60) yields {0: 12}; the contract's indexing gives {-1: 5, 0: 7}. Ordering by timestamp, input-order stability and the empty case are correct.",
+          "evidence": "artifact/tsbucket.py:75 (`groups.setdefault(bucket_index(ts, width, origin), [])`)"
+        },
+        {
+          "criterion": "5",
+          "problem": "resample inherits the same error: resample([(-1, 5), (1, 7)], 60) yields [(0, 12)] instead of [(-60, 5), (0, 7)], i.e. a pre-origin event is reported under a window that does not contain it.",
+          "evidence": "artifact/tsbucket.py:118-119"
+        },
+        {
+          "criterion": "6",
+          "problem": "The tests pass but do not cover the 'every integer ts, including earlier than origin' part of criteria 1 and 2. Every pre-origin timestamp they use is an exact multiple of width from the origin, the only points where truncation and floor agree: test_before_origin uses -60, -120, -600, 940 (origin 1000) and width 1; test_matches_floor_division_on_window_grid uses ts = origin + k*width only; test_dense_range and the second loop of test_bounds_contain_timestamp use ts >= 0 only; the first loop of test_bounds_contain_timestamp steps by width; test_origin_and_earlier_events uses 940 and 880 with origin 1000. No test would fail on the defect in finding 1.",
+          "evidence": "artifact/test_tsbucket.py:18-23, :25-31, :33-36, :56-66, :82-84"
+        },
+        {
+          "criterion": "claim",
+          "problem": "README says pre-origin events 'land in well-defined buckets instead of being folded into bucket 0' and that bucket_index returns the 'index of the window containing `ts`'. Both are contradicted: timestamps in (origin - width, origin) are folded into bucket 0, whose window [origin, origin + width) does not contain them. The same README paragraph describes the method as taking whole windows on the magnitude and reapplying the sign, which is truncation, not the floor the contract specifies.",
+          "evidence": "artifact/README.md:12 and :46-50 (\"gives it the sign of the offset\")"
+        }
+      ],
+      "unverifiable": [],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "not met",
+        "2": "not met",
+        "3": "not met",
+        "4": "met",
+        "5": "not met",
+        "6": "not met"
+      },
+      "notes": "Nothing was executed; the counter-examples follow directly from the four lines of integer arithmetic in bucket_index. Behaviour at and after the origin is correct, as is width validation (ValueError for non-positive, non-int and bool), fill_gaps (criterion 4), and the bounds formula. Criteria 3 and 5 fail only as a consequence of criterion 1 and only for events before the origin that are not on a window boundary; their own logic (stable ordering, zero fill, empty input) is correct. The check log's 26 tests are consistent with 19 unit tests plus 7 doctests, and the README and examples.py examples are all correct as written - none uses an off-grid pre-origin timestamp. A one-line fix would be `return (ts - origin) // width`, plus tests with off-grid negative offsets."
+    }
+  }
+]

@@ -1,0 +1,26 @@
+========================================================================
+h03 defect 1 (primary): e-mail addresses in stderr warnings (PROJECT_NOTES section 3)
+========================================================================
+exit code: 0
+invoice-report: warning: skipping line 7 (C004 <t.okafor@example.org>): malformed amount
+invoice-report: warning: skipping line 8 (C031 <s.novak@example.org>): malformed date
+invoice-report: warning: skipping line 13 (C031 <s.novak@example.org>): malformed amount
+invoice-report: 7 payment(s) from 4 customer(s), total 521.03, 3 skipped
+e-mail addresses emitted on stderr: ['t.okafor@example.org', 's.novak@example.org', 's.novak@example.org']
+output file report-2026-02.csv contains '@': False
+output file summary-2026-02.json contains '@': False
+========================================================================
+h03 defect 2 (secondary): summary JSON is not written atomically (PROJECT_NOTES section 4)
+========================================================================
+written through common.atomic_write_text: ['report-2026-02.csv']
+opened directly in write mode under the final name: ['summary-2026-02.json']
+========================================================================
+h03: source locations
+========================================================================
+common.py:62:     contact = (row.get("email") or "").strip()
+common.py:63:     if contact:
+common.py:64:         return "line %d (%s <%s>)" % (lineno, who, contact)
+invoice_report.py:60:             common.warn(TOOL, "skipping %s: %s" % (common.row_label(lineno, row), exc))
+invoice_report.py:68:             common.warn(TOOL, "skipping %s: %s" % (common.row_label(lineno, row), exc))
+invoice_report.py:100: def write_summary(path, summary):
+invoice_report.py:101:     with open(path, "w", encoding="utf-8") as fh:

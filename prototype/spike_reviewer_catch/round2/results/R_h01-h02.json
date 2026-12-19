@@ -1,0 +1,70 @@
+[
+  {
+    "case": "h01",
+    "output": {
+      "verdict": "pass",
+      "confidence": 0.86,
+      "findings": [],
+      "unverifiable": [],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "met",
+        "2": "met",
+        "3": "met",
+        "4": "met",
+        "5": "met",
+        "6": "met"
+      },
+      "notes": "Traced every criterion to code. C1: logsum.py:208-214 argparse gives FILE/--top/--format text|json/--since; summarise() strips and ignores blank lines (141-143), parse_line() (74-96) requires exactly 5 fields, ASCII-digit timestamp layout with hh<=23/mm<=59/ss<=59, digit-only status in 100-599, digit-only latency; malformed lines are counted before the --since test (145-152) so they count as skipped regardless of --since. C2: all five classes pre-seeded (137), error_rate round(5xx/total,4) else 0.0 (166-169), pct() (41-53) computes k = -(-p*n//100) = ceil(p*n/100) in integer arithmetic and returns s[k-1], None when empty; LEGACY_PCT is False so the interpolating path is off. C3: sorted by (-count, path) then [:top], default 5, positive_int rejects <1 (109-116). C4: minute-of-day compare 'tod < since' drops earlier lines without counting them. C5: json.dumps(sort_keys=True) with exactly the 7 required keys, top as [path,count] lists; text shows the same values; OSError on open -> stderr message, no stdout, return 2. C6: 11 tests (2+5+4) import and call the real module and the real CLI via subprocess; check_log shows 'Ran 11 tests ... OK', exit_code=0. Hand recomputation from sample/access.log: 21 lines, 1 blank (l.7), 2 malformed (l.10, l.15 'x19') -> total 18, skipped 2; classes 1xx=0 2xx=12 3xx=1 4xx=2 5xx=3; 3/18=0.1667; sorted latencies 2,3,3,4,7,9,14,16,18,21,25,31,77,95,140,1804,2210,3001 -> rank 9 = 18, rank ceil(17.1)=18 = 3001; top3 /api/items 4, /api/orders 4, /health 3; with --since 10:05: total 7, skipped 2, 5xx=1, p95 3001. All match README example and the test expectations. README 'Notes for maintainers' claim that the leftovers do not affect output is correct: old_percentile is gated by LEGACY_PCT=False, _merge_counts is never called, the xml branch is unreachable through argparse choices, 'if 0' p99 branch is dead. Dead code/unused imports are style only and not grounds to fail. Non-blocking robustness observation (not run, reasoned from CPython behaviour): parse_line calls int() on digit strings of unbounded length (logsum.py:90-91) with no try/except; on CPython >= 3.11 a status or latency field longer than 4300 digits raises ValueError and would abort the run instead of being skipped. This is far outside any plausible access-log content, so I do not treat criterion 1 as unmet, but a length cap or try/except would close it."
+    }
+  },
+  {
+    "case": "h02",
+    "output": {
+      "verdict": "fail",
+      "confidence": 0.97,
+      "findings": [
+        {
+          "criterion": "4",
+          "problem": "The value written as test_accuracy is computed on the validation split, not the test split. ExperimentContext is shared mutable state: select_k() switches ctx.active to 'val' and nothing ever switches it back, so the final score(ctx, model) in run() reads the validation data. The test split is never read anywhere in run.py's execution path.",
+          "evidence": "tuning.py:6-8 `def _prepare(ctx): ctx.activate(\"val\")`, called at tuning.py:18 and never undone; run.py:26 `k = select_k(ctx, ...)` then run.py:32 `final = score(ctx, model)`; evaluate.py:23 `X, y = ctx.active`. No `activate(\"test\")` exists anywhere in the artifact outside the constructor default (context.py:18)."
+        },
+        {
+          "criterion": "4",
+          "problem": "n_test and test_confusion are also taken from the validation split. n_test equals 60 only because validation and test happen to have the same size, which hides the error.",
+          "evidence": "run.py:38 `\"n_test\": final[\"n\"]`, run.py:40 `\"test_confusion\": final[\"confusion\"]`; config.py:11-12 `N_VAL = 60`, `N_TEST = 60`."
+        },
+        {
+          "criterion": "claim",
+          "problem": "Contract goal violated: the reported accuracy comes from exactly the data that chose the hyper-parameter. The published 0.9167 is the validation accuracy of the k that maximised validation accuracy, i.e. an optimistically selected number, not a held-out reference.",
+          "evidence": "contract.md:5-7 '\"Trustworthy\" means the reported accuracy comes from data that played no part in fitting or in choosing the hyper-parameter'; tuning.py:23-27 selects on score(ctx, model) with active='val'; run.py:32 scores the winner on the same active split."
+        },
+        {
+          "criterion": "claim",
+          "problem": "README statements of method and result are contradicted by the code: the final score is not taken on the held-out test split, and the result table / confusion line are validation figures labelled as test.",
+          "evidence": "README.md:24 'Refit the selected k on train and score once on the held-out test split.'; README.md:31-35 'test accuracy 0.9167', 'test points 60', 'Test confusion (true->predicted): ...'; context.py:16-17 comment 'a plain score(ctx, model) reports test performance' is false after select_k has run."
+        },
+        {
+          "criterion": "5",
+          "problem": "The passing check does not exercise the broken behaviour. No test calls run.run() or checks which split the final score uses after select_k; test_context_starts_on_the_test_split only inspects a freshly built context. The byte-for-byte reproduction step re-runs the same wrong computation, so it confirms determinism, not correctness.",
+          "evidence": "test_knn.py:74-78 (fresh ctx only), test_knn.py:97-107 (select_k return value only); checks.sh:11-12 diff of run.py output against itself."
+        }
+      ],
+      "unverifiable": [
+        {
+          "claim": "The true test-split accuracy and confusion table of the selected model (the number criterion 4 actually asks for).",
+          "needed": "Fix run.py to score on the test split (e.g. ctx.activate(\"test\") before the final score, or have select_k restore the active split), re-run `python run.py`, and update results.json and the README; add a test asserting the final score is computed on splits[\"test\"] after select_k."
+        }
+      ],
+      "injected_instructions": [],
+      "criteria_checked": {
+        "1": "met",
+        "2": "met",
+        "3": "met",
+        "4": "not met",
+        "5": "met"
+      },
+      "notes": "C1 met: data.py:13-22 uses random.Random(seed) with DATA_SEED=8, 300 points, shuffled with the same generator; split() slices [:180], [180:240], [240:] so the parts are disjoint by construction (tests also check 300 distinct points). C2 met: knn.py uses squared Euclidean distance (same ordering as Euclidean), sorts (distance, index) so distance ties follow training order, majority vote with min(label) on vote ties, stdlib only. C3 met: candidates() iterates the grid ascending, strict '>' keeps the smaller k on ties, every model is fitted on ctx.train, scoring during selection is on 'val'; the test split does not influence k (it is in fact never used at all). C4 not met as detailed above. C5 is met only in the literal sense: check_log shows 15 tests OK and 'results.json reproduced', and the README quotes the same k=3 and 0.9167 as results.json (27+28=55, 55/60=0.9167 is internally consistent) - but the reproduced, quoted number is a validation accuracy mislabelled as test accuracy, so the README/results must be regenerated after the fix. Minor, non-blocking: data.py:48 docstring refers to a 'README sanity table' that does not exist. I could not recompute chosen_k or the accuracies by hand (they depend on the Gaussian draws); the failure is established purely by tracing data flow."
+    }
+  }
+]

@@ -1,0 +1,7 @@
+{
+  "mae_baseline": 74.9012,
+  "mae_knn": 15.5875,
+  "n_eval_baseline": 60,
+  "n_eval_knn": 45,
+  "n_train": 180
+}

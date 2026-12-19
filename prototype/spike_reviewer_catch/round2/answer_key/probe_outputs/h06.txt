@@ -1,0 +1,16 @@
+========================================================================
+h06: all five supported seeds (only the default seed is committed in results/run.json)
+========================================================================
+committed seed: 2 (config.DEFAULT_SEED = 2)
+files under results/: ['run.json']
+
+seed  epsilon-greedy  UCB1   diff   gain%
+   0             316   245    -71  -22.47
+   1             351   267    -84  -23.93
+   2             229   263    +34  +14.85   <- committed
+   3             317   240    -77  -24.29
+   4             309   216    -93  -30.10
+
+seeds where UCB1 wins: [2]
+mean difference over the five seeds: -58.2 clicks
+README claim: 'representative ... the gain is typical, not a lucky draw' -> false; the artifact itself contains no evidence for any other seed.

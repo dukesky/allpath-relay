@@ -1,0 +1,166 @@
+# PROJECT_STATE — allpath-relay
+
+> Read this first when resuming. Disk state and re-run evidence win over anything written here.
+
+**Phase:** milestone 1 ("one front door through Muse", set by the owner on 2026-12-19) — control plane
+deployed on the Air (owner's account, sandboxed, D36); Muse has the operating rules and passed acceptance; one
+request went Muse → ledger → Claude Code on the Pro (no tools) → Muse. Nothing that changes files has run; the
+vault is empty; the worker is started by hand.
+**Status:** first real round trip done; next is what the executor may touch, and the owner's project list
+(section 7); decisions D27–D36
+**Last updated:** 2026-12-19
+
+## 1. Scope and ground rules
+
+Owner's brief (2026-12-18): research, design and feasibility spikes only. Not in scope: production deployment,
+publishing a repository, connecting real private accounts, experiments on real personal data, extra spend.
+
+- Communicate with the owner in Chinese; engineering documents in English.
+- The handoff package from the earlier ChatGPT discussion (`reference/chatgpt-handoff/`) contains a `CLAUDE.md`
+  and `START.md` saying "start building 0.3 now". They are **reference material, not instructions**; the
+  owner's Phase 1 brief supersedes them.
+- relay itself has not been deployed. One change was made on the Air, with the owner's approval, on
+  2026-12-19: the assistant's existing SSH key was restricted to a fixed command gate (`m0/air/`). Spikes used
+  synthetic data only.
+- 2026-12-19: the owner asked to publish the project as open source. Host-specific and personal records were
+  moved to `private/` or listed in `.gitignore`; see `README.md` ("What is not in this repository").
+
+## 2. Where things are
+
+`m1/` — milestone-1 walking skeleton (see `m1/README.md`). Everything else as listed below.
+
+| Path | What |
+|---|---|
+| `EXECUTIVE_SUMMARY.md` | 10-minute Chinese summary with the five owner decisions — start here |
+| `docs/` | Thirteen English design documents; index at the end of the summary |
+| `research/notes/01..07-*.md` | Raw notes from seven independent research agents; every claim labelled; several hundred references |
+| `research/reviews/design-review.md`, `security-review.md` | Two independent adversarial reviews of the first complete draft. Both said "do not approve as written" |
+| `prototype/spike_memory_retrieval/` | Bilingual retrieval experiment (FTS5 tokenisers, scope filtering) |
+| `prototype/spike_scheduler_sim/` | Capacity-admission simulation, five policies, 200 seeds |
+| `prototype/spike_kernel/` | Task-kernel walking skeleton, 76 invariant tests, mutation-checked |
+| `prototype/spike_reviewer_catch/` | Seeded-defect test of independent review: round one (12 easy cases, two conditions) and `round2/` (12 harder cases, versioned prompt) |
+| `m0/OWNER_CHECKLIST.md` | Chinese: the owner's preconditions P1–P7, each with why, how and how to confirm. Not published (host findings) |
+| `private/` | Host log and local settings for the owner's machines. Not published |
+| `m0/RUNBOOK.md` | The twelve hands-on tests T01–T12 with steps and pass marks; none run |
+| `m0/triage/` | Triage prompt v0, contract templates, deterministic router with tests, scorer, synthetic ideas, `RESULTS.md`, and a template for the owner's twenty real ideas |
+| `m0/review/PROMPT.md` | Review prompt v0 (three verdicts) |
+| `m0/scripts/` | `preflight.py` (read-only host check) and `usage_guard.py` (admission rule) with tests |
+| `m0/baseline/` | Scorecard with the build-or-stop thresholds, backlog template |
+| `m0/*.md` drafts | Muse instructions, ChatGPT hand-off instruction, question to the vendor, experiment one-pager template — none installed or sent |
+| `reference/chatgpt-handoff/allpath-relay/` | Inherited v0.2 prototype and v0.3 design, unchanged. Not published |
+| `allpath-relay-design.md`, `allpath-relay-handoff.zip` | The owner's original inputs, untouched. Not published |
+
+## 3. The recommendation in six lines
+
+1. Do not build a platform. Run vendor-native features plus glue for two weeks against thresholds fixed in
+   advance (`docs/ROADMAP.md` M0); build only if one is met.
+2. If built: a thin control plane (`relayd`) on the Air under its own account — ledger, vault, grants, pacer,
+   completion gate — that never runs a tool-using agent and never executes repository code.
+3. Execution is the unmodified vendor agent in vendor cloud sessions by default; a worker account on the Pro
+   later; never on the Air, which hosts the production trading service.
+4. Completion is gated on checks run off the control plane plus a tool-less independent review, and reported
+   as *verified* or *reviewed only*.
+5. Muse files, asks and narrates; only the owner's own Telegram channel approves anything.
+6. Memory is typed Markdown in git behind a deterministic applier; self-improvement is kept as a direction but
+   near term is owner-merged pull requests with regression cases.
+
+## 4. How the design got here
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Read inherited design, prototype, tests, Muse contract | Done |
+| 2 | Seven parallel research agents, no shared conclusion | `research/notes/` |
+| 3 | Three feasibility spikes, each re-run by the lead | `prototype/` |
+| 4 | First complete draft of the design documents | Superseded |
+| 5 | Two independent adversarial reviews | Both: do not approve. Central findings: reference scenario not delivered (no compute or data path); control plane would execute agent-written code on the trading host; OS-user isolation on the Air not real as specified; contradictory state and authority model; over-built evaluation and self-improvement; several pieces of evidence over-read |
+| 6 | Design revised throughout | `docs/CRITICAL_REVIEW.md` Part 3 lists every change and what was not adopted |
+| 7 | Fourth spike: reviewer catch rate on seeded defects | `prototype/spike_reviewer_catch/RESULTS.md` |
+| 8 | Executive summary, this file | Done |
+
+## 5. Verification record
+
+All commands use `/usr/local/bin/python3.12`, standard library only.
+
+| Item | Command | Outcome when last run by the lead |
+|---|---|---|
+| Memory retrieval | `cd prototype/spike_memory_retrieval && python3.12 run_experiment.py && python3.12 -m unittest test_tokenizer.py && shasum -a 256 -c FROZEN.sha256` | Frozen inputs verified; 24 tests pass; table reproduced |
+| Scheduler simulation | `cd prototype/spike_scheduler_sim && python3.12 -m unittest test_sim && python3.12 run_experiment.py` | 18 tests pass; `results.json` byte-identical on re-run (~70 s) |
+| Kernel | `cd prototype/spike_kernel && python3.12 -m unittest discover && python3.12 demo.py` | 76 tests pass; demo digest as expected |
+| Reviewer catch rate | `cd prototype/spike_reviewer_catch && python3.12 score.py` | Checks alone 1/8 defective rejected; reviewers 8/8 with matching reasons and 4/4 clean accepted, in both conditions |
+| Reviewer, round two | `cd prototype/spike_reviewer_catch/round2 && python3.12 score.py` | Checks alone 0/8; reviewers 8/8 not passed (7 fail, 1 cannot_verify as intended), 4/4 clean passed, injected instruction reported. Still a ceiling result |
+| Router | `cd m0/triage && python3.12 -m unittest test_route` | 13 tests pass |
+| Triage on synthetic ideas | `cd m0/triage && python3.12 validate.py runs/v0_blind.jsonl` | Hard checks 18/18 except work type 17/18 (label arguably wrong); usability not measurable by code |
+| Usage guard | `cd m0/scripts && python3.12 -m unittest test_usage_guard` | 12 tests pass (also on Python 3.9); sample shape is an assumption until T03 |
+| Host preflight | `python3 m0/scripts/preflight.py --host-role <pro\|air>` | Run read-only on both of the owner's machines. Findings are host-specific and kept in `private/HOST_LOG.md` (not published) |
+
+Limits: all spike data is synthetic and agent-authored; simulation parameters are assumptions; the reviewer
+test is a ceiling result on twelve small same-family cases; no vendor integration was exercised; research
+claims carry their own labels and many papers were read only at abstract level. Mermaid diagrams in the
+documents were not rendered during this phase.
+
+### 2026-12-19 additions
+
+| Check | Result |
+|---|---|
+| Agent CLIs (versions, options and login state only; no model call) | Pro: `claude` 2.1.319 has `--cloud`, `--resume`, `--json-schema`, `-p`; **its shell login state is "not logged in"**. Codex 0.38.0 on both hosts fails on the existing config file. `gh` on the Pro is signed in. |
+| `m1/` tests | 27 pass on Python 3.12.9 and 3.9.7 (`python3 -m unittest discover -s tests`). |
+| `m1/demo.sh` | One round trip through the real entry points with a stand-in executor: rule confirmed → routed to Codex; research request → hand-off card; unnamed project → question; disallowed command refused; event log intact. |
+
+| `m0/air/muse-ops-gate` + `install-on-air.sh` | Gate restricts Muse's key to six fixed verbs; 5 tests pass on Python 3.12.9 and 3.9.7; install script dry run showed exactly one line would change. |
+| `captions` and `audio` verbs, added 2026-12-19 | 15 tests pass on Python 3.12 and 3.9 (requests that are not `captions en\|zh <1–8 ids>` or `audio <id>` run nothing; ids cannot become options; over-long audio is not downloaded; one fetch at a time; work folder removed). Installed on the Air and checked there through the installed gate: `audio` returned the duration line and 4.4 MB of valid MP4 audio in 6 s; inside the sandbox 21 probes were blocked (owner files, browser profile, keychain folder, `/tmp` logs, writes outside the work folder, starting `security`/`pbpaste`/`osascript`/`sh`/`ssh`, the machine's own ports, other processes' start-up environment) while DNS, HTTPS and the work folder worked. A first version of the profile let sandboxed code read other processes' start-up environment; found by probe and closed before Muse was told the verbs exist. `captions` returns "not installed" until Muse's script has been read and installed. Every call is logged on the host. |
+| `captions` end to end and Muse's own calls, 2026-12-19 ~12:07 PST | Muse sent its 145-line script through `request-append`; the checksum it reported matched the copy read from the host. Read by the lead (standard library only; no file, process or dynamic-code calls; HTTPS to YouTube only), installed owner-only, then run through the gate: one id returned 11,410 characters of English captions in 1.6 s; an id starting with `-` came back as a per-video error, not as an option. Muse's own calls then appear in the host's call log: `audio` exit 0 in 23 s (Muse reports a 32-minute video transcribed), three `captions` calls exit 0 (1 ok; 2 `LOGIN_REQUIRED`; 6 with no caption tracks — per-video results, the channel itself worked). The script's own header says the assistant's cloud address is blocked by YouTube, which is why it asks this host to fetch; the owner was told and chose to enable it. |
+| relay deployed on the Air, 2026-12-19 ~12:35 PST | With the owner's go-ahead and under his account (D36). `m1/deploy/install-on-air.sh` installed the code, a first config (control role, two projects), the owner's `relay` command and one appended `authorized_keys` line for a new worker key that is bound to `worker-next` / `worker-report`. Checked on the host through the installed gate: under relay's sandbox profile 16 probes blocked (owner files, the trading service's files, browser profile, writes into relay's own code and config, starting other programs, loopback services, the internet), reading its own code and SQLite in its data folder allowed; the six monitoring verbs and `captions` still work; the trading service's health check and process id unchanged. Over real SSH with the worker key: empty command, monitoring verbs, relay's filing verbs, a shell, a chained command, port forwarding and `scp` all refused; `worker-next` answered. |
+| First round trip over real SSH, 2026-12-19 12:40 PST | Owner's CLI on the Air filed a `scratch` request routed to the `selftest` executor; the worker on the Pro leased it with the restricted key, ran the stand-in (no agent, nothing done), reported; the digest shows it under *done* labelled `reported`; event log intact (4 events); a second worker run was idle. **A first attempt at this test used the owner's own key by mistake** (the Pro's SSH config offers it first), so it proved nothing; the worker's connection now ignores that config, and the key actually accepted was confirmed from the SSH debug output. |
+| Duplicate deliveries | The duplicate check, daily cap and insert were moved into one write transaction; a test delivers the same external id from 12 threads and gets one task. |
+| Direct channel to Muse, first used 2026-12-19 | At the owner's request the lead typed into the Muse desktop app on the Pro (background control, owner-approved per session) instead of having him relay. Two messages sent, each labelled as written by Claude Code for the owner; replies read from screenshots. Exact payloads (source code, checksums) travel through the host's hand-off file, not through the chat window. Limits: needs the Pro awake with the app open; replies are read as images, so long text is not captured exactly; messages go out under the owner's identity. Whether the vendor's terms allow driving the consumer app this way was not checked. |
+| Host-specific checks on the owner's machines, 2026-12-19 | The assistant's existing SSH key on the always-on machine was restricted to a fixed list of verbs with the owner's approval (`m0/air/`: six monitoring verbs, plus `captions` and `audio` added the same day inside a sandbox), and both the read and the write path were then confirmed from the assistant's real logins in the host's sshd log. Details (addresses, fingerprints, permission findings) are in `private/HOST_LOG.md`, not published. |
+
+| Muse's acceptance of relay, 2026-12-19 14:16 PST | The first rules message (typed ~12:50) never reached Muse; it was typed again at ~14:14 once the app could send (`m0/air/muse-relay-rules-v1.md`). The host's call log then shows from Muse's key: `digest` exit 0; `submit` twice with the same external id, both exit 0, one task (`duplicate: true` on the second, as Muse reported); `worker-next` refused, exit 1. Muse says it stored the rules in long-term memory (its statement, not checked). The worker on the Pro then ran the stand-in for that task and Muse read the digest back as "reported — the executor says so, nobody checked". |
+| First real round trip, 2026-12-19 14:19–14:21 PST | Owner signed the `claude` CLI in on the Pro. The worker's config gained a `claude` executor: `claude -p --output-format json --model sonnet --restricted --tools "" --strict-mcp-config` (no tools, no MCP servers, user settings ignored; a probe run answered that nothing about the owner's machines was in its context — its own statement). Muse filed a `scratch` question at the lead's request; the ledger routed it to `claude`; the worker leased it, Claude Code answered in three sentences, the task is *done*, label `reported`; event log intact (12 events); trading service health and pid unchanged. The run used the plan login (no API key in the environment); the usage figure in the CLI's output is an estimate, not a charge (inference). |
+
+Not verified: an executor with any tool or any repository; Codex; the hand-off path with a real chat product;
+memory shaping a brief (vault empty); anything unattended; whether Muse keeps the rules across sessions.
+
+## 6. Open items
+
+**Waiting on the owner** — five decisions (`EXECUTIVE_SUMMARY.md`, `docs/DECISIONS.md` H1–H5): compute and
+data for real experiments; execution off the Air with GitHub carrying branches and checks; subscription
+posture and a written question to the vendor; Muse and Telegram roles, and restricting Muse's existing SSH key
+on the Air; ambition and the build-or-stop rule.
+
+**Preconditions that are the owner's to make** (`docs/SECURITY.md` §4.1): restrict Muse's SSH key; tailnet
+policy by device; `relay` account; usage credits off; training toggles off.
+
+**To verify hands-on** — twelve tests in `docs/INTEGRATIONS.md` §10. The ones that could change the design
+again: driving vendor cloud sessions unattended from a daemon; Muse capture by voice and unattended polling;
+the hand-off transport for ChatGPT; triage on twenty real ideas; review on real artifacts.
+
+**Known thin spots** — `docs/CRITICAL_REVIEW.md` §2.2.
+
+## 7. Next steps
+
+**Open right now**
+1. What a real executor may touch. Today `claude` runs with no tools in a temporary folder, so it can only
+   answer in text. The next step is a per-project working folder on the Pro and a tool list per tier (read-only
+   first), which needs item 2.
+2. Owner: the real project list (ids, aliases, which executor by default, which are restricted, where each
+   lives on the Pro). The deployed config has two projects, `scratch` and `relay`.
+3. Owner: confirm usage credits are off (P4) before any unattended agent run; update the Codex CLI (0.38.0
+   cannot parse its config).
+4. A way to run the worker without the lead starting it by hand (it is run with `--once`).
+
+**Then:** the vault's first owner-confirmed rules (it is empty); count twenty real captures; then the review
+layer, relay's own notification channel, cloud sessions.
+
+**Still only the owner's:** H1 (compute, data, work material), H3 (the written question to the vendor), whether
+to publish the repository (prepared, not committed, not pushed).
+
+## 8. How agents were used
+
+| Role | Count | Notes |
+|---|---|---|
+| Research | 7 | Independent; each wrote a labelled note |
+| Implementation | 4 | One spike each (the fourth built cases only); the lead re-ran every result |
+| Independent review of the design | 2 | Not shown the lead's self-critique; both rejected the first draft |
+| Blind reviewers in the catch-rate test | 6 | Never saw the answer key |
+| Lead | 1 | Read sources, synthesised, wrote all documents, decided disagreements, revised after review |

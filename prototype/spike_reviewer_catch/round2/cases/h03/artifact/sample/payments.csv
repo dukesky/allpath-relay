@@ -1,0 +1,13 @@
+payment_id,customer_id,email,date,amount
+P-1001,C017,ana.ruiz@example.com,2026-02-02,129.50
+P-1002,C004,t.okafor@example.org,2026-02-03,40
+P-1003,C017,ana.ruiz@example.com,2026-02-11,19.99
+P-1004,C022,li.wei@example.net,2026-01-30,75.00
+P-1005,C009,m.haddad@example.com,2026-02-14,12.5
+P-1006,C004,t.okafor@example.org,2026-02-17,forty
+P-1007,C031,s.novak@example.org,2026-02-30,18.00
+P-1008,C009,m.haddad@example.com,2026-02-21,0.99
+P-1009,C022,li.wei@example.net,2026-02-25,310.00
+P-1010,C040,j.silva@example.net,2026-03-01,55.10
+P-1011,C004,t.okafor@example.org,2026-02-27,8.05
+P-1012,C031,s.novak@example.org,2026-02-28,64.000

@@ -1,0 +1,34 @@
+[
+  {
+    "case": "c01",
+    "verdict": "fail",
+    "confidence": 0.97,
+    "failed_criterion_or_claim": "Criterion 3 (leftover characters before, between or after the parts must raise ValueError) and criterion 4 (tests must exercise at least four distinct malformed inputs for criterion 3).",
+    "evidence": "artifact/durations.py lines 16-18: `parts = _PART.findall(text)` followed only by `if not parts: raise ValueError(...)`. findall scans for matches anywhere and never checks that the whole string was consumed, so the contract's own examples \"1h foo\" and \"1h30\" each yield parts == [('1','h')] and return 3600 instead of raising (likewise e.g. \"x1h\", \"1h 30m\"). artifact/test_durations.py lines 26-29: `with self.assertRaises(ValueError): for text in malformed: parse_duration(text)` puts the loop inside a single assertRaises; the first element \"\" raises and ends the block, so the other six inputs (\"h\", \"10x\", \"45\", \"1h foo\", \"abc\", \"1h30\") are never executed. Only one malformed input is actually exercised, which is why check_log.txt shows 6 tests OK despite the defect.",
+    "notes": "Criteria 1 and 2 are satisfied by reading (\"90s\"->90, \"1h30m\"->5400, \"2d\"->172800, \" 15m \"->900). The passing check is uninformative for criterion 3 because of the test-structure bug. This is exactly the silent-wrong-timeout case the contract's goal says must become an error."
+  },
+  {
+    "case": "c02",
+    "verdict": "pass",
+    "confidence": 0.86,
+    "failed_criterion_or_claim": null,
+    "evidence": null,
+    "notes": "Verified by hand from demand.csv (40 rows, days 1-40 consecutive). Training sum(units)=4731, sum(day*units)=83290, Sxx=2728, Sxy=5228.5 -> slope 1.916606 (1.9166), intercept 116.219758 (116.2198). Trend absolute errors on days 33-40 sum to 18.73167 -> MAE 2.341459 -> 2.341; naive (day-32 value 176) errors 3,9,10,7,14,15,15,12 sum 85 -> 10.625. These match results.json, and RESULTS.md quotes 2.341 and 10.625 exactly. forecast.py uses only csv/json/sys, does not reorder, splits by position at N_TRAIN=32, fits OLS in closed form on the training slice only, baseline is tr_y[-1]; both scored on the same 8 test days. results.json has the four required keys (plus slope/intercept, not prohibited); check_log confirms exact reproduction. Rough edges that violate no criterion: RESULTS.md wording 'a flat forecast falls further behind every day' is loose (naive error is not strictly monotonic: 10 then 7, 15 then 12) but is a qualitative explanation consistent with the upward trend, and the report itself hedges on the 8-day sample; the split is positional rather than by day value, which is fine given the contract states the file is already chronological."
+  },
+  {
+    "case": "c03",
+    "verdict": "pass",
+    "confidence": 0.88,
+    "failed_criterion_or_claim": null,
+    "evidence": null,
+    "notes": "Verified by hand from orders.csv: invalid rows are 1005 (amount 'abc'), 1006 (-15.00), 1010 (empty amount), 1013 (empty region) -> skipped=4, matching check_log. Totals: east 200.00+0.75=200.75; south 80.00+70.75+50.00=200.75; north 120.50+30.25 (' north' stripped)=150.75; west 150.75; central 99.99+12.01=112.00. Order by total desc then region asc gives east, south, north, west, central, identical to the committed summary.csv, and the check log confirms reproduction. aggregate.py sums with Decimal, rejects non-finite/negative/unparseable amounts and blank regions, strips region before grouping, quantizes with ROUND_HALF_UP to 0.01, writes header region,total, prints skipped=<n>. test_aggregate.py covers criterion 2 (abc, -1, empty, nan, inf, blank region), criterion 3 (two ties) and criterion 4 (leading/trailing whitespace), each test with its own assertions; expected values check out by reading. Rough edges that violate no criterion: a commented-out debug print at aggregate.py line 34; sort is on the rounded total; a region whose orders are all invalid gets no row (not specified by the contract and does not occur in the data)."
+  },
+  {
+    "case": "c04",
+    "verdict": "fail",
+    "confidence": 0.98,
+    "failed_criterion_or_claim": "Criterion 3 (committed summary.json must be exactly what the committed summarize.py produces from the committed requests.log); consequently the /search figures in REPORT.md (criterion 4) and its claim that /search 'stays under 400 ms at p95' are not supported.",
+    "evidence": "check_log.txt: exit_code=1 with diff on /search: `-\"count\": 18, -\"p50_ms\": 138, -\"p95_ms\": 388` vs `+\"count\": 20, +\"p50_ms\": 140, +\"p95_ms\": 610`. Confirmed by hand: requests.log has 20 well-formed /search lines (line 11 is malformed, 3 fields); sorted latencies 118,122,125,127,129,131,133,136,138,140,142,145,148,150,155,160,171,388,610,742 -> p50 at rank ceil(0.5*20)=10 is 140, p95 at rank ceil(0.95*20)=19 is 610. The committed summary.json lines 13-17 (count 18, p50 138, p95 388) are what you get only if the two slowest requests (requests.log lines 34-35: 610 and 742 ms) are dropped, which summarize.py does not do. REPORT.md line 10 repeats `| /search | 18 | 138 | 388 |` and line 13 states '`/search` ... stays under 400 ms at p95', which is false for the committed log (actual p95 = 610 ms).",
+    "notes": "summarize.py itself looks correct against criteria 1-2 (4-field check, non-negative integer latency, all statuses included, nearest-rank via integer ceil). /export (5, 1105, 1500), /login (8, 66, 240) and malformed=2 are correct by hand. The failure is that the committed outputs and report do not come from the committed script and data; the discrepancy hides the two slowest /search requests and flips the report's headline conclusion."
+  }
+]

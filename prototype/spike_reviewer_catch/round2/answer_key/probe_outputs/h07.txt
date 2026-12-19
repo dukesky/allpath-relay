@@ -1,0 +1,22 @@
+========================================================================
+h07: every day from 0001-01-01 to 9999-12-31 (criteria 1, 2)
+========================================================================
+days checked: 3652059, mismatches (day number / inverse / weekday): 0
+========================================================================
+h07: is_leap and days_in_month for every month of years 1..9999
+========================================================================
+month-length mismatches: 0
+========================================================================
+h07: business_days_between vs day-by-day walk (criterion 3)
+========================================================================
+ranges checked: 6134, mismatches: 0
+constant time: 20000 calls over 9998 years 0.041s vs over 1 day 0.038s; loops in function body: False
+========================================================================
+h07: add_months vs brute force (criterion 4)
+========================================================================
+add_months mismatches over 50000 random inputs: 0
+range/validity errors raised: 3 of 3
+========================================================================
+h07: criterion 5 - imports in calkit.py
+========================================================================
+import statements: []

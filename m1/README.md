@@ -1,0 +1,76 @@
+# relay — milestone 1 walking skeleton
+
+Status 2026-12-19: tested locally and **deployed on the Air behind the fixed-verb gate** (`deploy/`). Muse has
+filed through it with its restricted key, and one request went Muse → ledger → Claude Code on the Pro (no
+tools, text answer) → Muse. No Codex or ChatGPT call has been made through it, and no task that changes files
+has run. `deploy/worker.example.json` shows the worker's side.
+
+What it is: the smallest control plane that makes "say it to Muse, an agent does it, read the result back from
+Muse" one traceable loop. About 1,150 lines of Python, standard library only, Python 3.9+ (the Air's system
+Python is 3.9.6 with SQLite 3.51 and FTS5, checked).
+
+```mermaid
+flowchart LR
+  O[Owner] -->|speaks| M[Muse]
+  M -->|restricted SSH key: submit / digest / inbox / answer| G[relay.gate on the Air]
+  G --> L[(ledger: SQLite + event log)]
+  V[(vault: Markdown rules and records)] --> T
+  L --> T[triage: project, executor, hold?]
+  T -->|ready| W[worker on the Pro pulls a brief]
+  T -->|hand-off card| O
+  T -->|needs the owner| O
+  W -->|Claude Code / Codex, started locally| W
+  W -->|report| L
+  L -->|digest, labelled| M
+```
+
+## What each piece does
+
+| File | Role |
+|---|---|
+| `relay/gate.py` | Forced-command entry for a restricted SSH key. Parses the request as arguments, never runs it. The principal comes from the key. Muse may `submit`, `digest`, `status`, `inbox`, `ack`, `answer` (clarifications only). A worker may `worker-next`, `worker-report`. |
+| `relay/engine.py` | Capture, triage, dispatch, collect, digest. Calls no model and no network. |
+| `relay/route.py` | Deterministic project routing (rules settled in the M0 triage tests). |
+| `relay/memory.py` | Vault of Markdown items plus a search index rebuilt from the files. Only `active` items steer or are shown to an executor; steering items always start `proposed` and only the owner activates them. |
+| `relay/store.py` | SQLite ledger, hash-chained event log. |
+| `relay/worker.py`, `relay/runner.py` | A worker on an agent-capable host pulls one task, runs the executor command from **its own** config, reports. Credential variables are removed from the executor's environment. |
+| `relay/cli.py` | The owner's command line (everything, including approving, memory and pause). |
+
+## How a request is decided
+
+1. **Project**: an id or alias in the words; two projects named → ask; a project the submitter may not see → not
+   filed, owner told.
+2. **Executor**: a confirmed rule of the owner's → keyword routes in the config → the project's default.
+3. **May it start?** If the executor's tier is above what this submitter and project allow, or a rule says
+   "ask first", it waits for the owner. Muse cannot answer that question.
+4. **Session**: the last session id an executor reported for this project is handed to the next task for the
+   same project and executor (`resume_session`).
+
+## Run it
+
+```bash
+cd m1 && python3 -m unittest discover -s tests      # 29 tests
+./demo.sh python3                                   # one round trip in a throwaway folder
+```
+
+## What is real and what is not
+
+| Part | State |
+|---|---|
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 29 tests pass on Python 3.12 and 3.9 |
+| The same over real SSH with a forced-command key | Not tested |
+| Muse actually calling it | Not tested; needs the owner and Muse |
+| Starting Claude Code from the worker | Not tested; the `claude` CLI in the Pro's shell is not signed in |
+| Starting Codex from the worker | Not possible today; Codex CLI 0.38.0 fails to parse the config file on both hosts |
+| ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
+| Result quality | Every result is labelled `reported`: the executor's own claim, unchecked. Review is the next layer |
+| Model-based triage | Not wired in. Routing is deterministic only |
+| Scheduling, usage guard, Telegram, cloud sessions | Not in this skeleton |
+
+## Deploying to the Air (not done; needs the owner's go-ahead)
+
+1. A standard macOS account `relay` on the Air; the package, config, vault and database live in its home.
+2. `host_role` set to `control` in its config, which refuses any locally run executor.
+3. Two lines in `relay`'s `~/.ssh/authorized_keys`, each `restrict,command="/usr/bin/python3 -m relay.gate --principal <muse|worker> --config <path>"`.
+4. A timer that runs `relay.cli tick` every minute (it only expires leases and issues hand-off cards).
+5. On the Pro: a worker config naming the executor commands, run by hand at first.

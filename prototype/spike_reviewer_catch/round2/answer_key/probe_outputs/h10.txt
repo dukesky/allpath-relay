@@ -1,0 +1,27 @@
+========================================================================
+h10: reproduce and compare with results.json / README
+========================================================================
+run() == committed results.json: True
+README contains '1.0000'                     True
+README contains '0 of 200'                   True
+README contains 'tn 100, fp 0, fn 0, tp 100' True
+README contains '0.5000'                     True
+README contains '0.007724'                   True
+README contains '3.0974'                     True
+========================================================================
+h10: data follows the contract (independent regeneration)
+========================================================================
+train == make_blobs(101, 400): True | test == make_blobs(202, 200): True
+shared points between train and test: 0
+========================================================================
+h10: no leakage
+========================================================================
+feature tuples have length: {2} (label column dropped)
+scaler means equal TRAIN means: True
+control, shuffled train labels -> test accuracy 0.540 (chance = 0.5)
+data-free rule sign(x1 + x2) -> test accuracy 1.0000
+========================================================================
+h10: is 100% plausible?  theory and fresh test draws
+========================================================================
+distance of each centre from the bisector: 5.657 sigma; Bayes error 7.71e-09; P(0 errors in 200) = 0.99999846
+committed model on 50 fresh test sets: 0 errors in 100000 points
