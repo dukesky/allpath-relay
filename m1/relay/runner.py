@@ -13,13 +13,14 @@ import sys
 import time
 
 
-def run(rundir: str, timeout: int, argv: list) -> dict:
+def run(rundir: str, timeout: int, argv: list, cwd=None) -> dict:
+    """Output and the exit record always go to rundir; cwd is where the command itself starts (rundir by default)."""
     p = pathlib.Path(rundir)
     brief = (p / "brief.json").read_bytes()
     started, timed_out, code = time.time(), False, None
     try:
         with open(p / "stdout.txt", "wb") as out, open(p / "stderr.txt", "wb") as err:
-            proc = subprocess.run(argv, input=brief, stdout=out, stderr=err, timeout=timeout, cwd=str(p))
+            proc = subprocess.run(argv, input=brief, stdout=out, stderr=err, timeout=timeout, cwd=str(cwd or p))
             code = proc.returncode
     except subprocess.TimeoutExpired:
         timed_out = True

@@ -3,6 +3,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -249,6 +250,57 @@ class ExecutionTests(Base):
         nxt = gate.handle("worker", self.cfg_path, "worker-next --executors claude")["brief"]
         self.assertEqual((nxt["task_id"], nxt["resume_session"]), (b["task_id"], "sess-sidecar"))
         self.assertEqual(worker.run_once(wcfg, self.local_call())["did"], "idle")
+
+    def _repo(self):
+        """A git repository with one committed file, one ignored secret and one committed symlink out of it."""
+        repo = pathlib.Path(self.tmp) / "repo"
+        repo.mkdir()
+        (repo / "README.md").write_text("tracked\n", encoding="utf8")
+        (repo / ".gitignore").write_text(".env\n", encoding="utf8")
+        (repo / ".env").write_text("TOKEN=not-a-real-secret\n", encoding="utf8")
+        os.symlink(str(repo / ".env"), str(repo / "link-out"))
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "one"]):
+            subprocess.run(git + args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return repo
+
+    LIST_TREE = [sys.executable, "-c",
+                 "import json,os,sys; b=json.load(sys.stdin); "
+                 "print(json.dumps({'result': 'files=' + ','.join(sorted(os.listdir('.'))) + ' tree=' + "
+                 "str(os.path.basename(os.getcwd()) == 'tree')}))"]
+
+    def test_worker_shows_an_executor_only_the_committed_files_of_a_project(self):
+        repo = self._repo()
+        wcfg = {"name": "pro", "projects": {"sidecar": {"repo": str(repo)}},
+                "executors": {"claude": {"argv": ECHO, "argv_in_tree": self.LIST_TREE, "timeout_seconds": 20}}}
+        a = self.muse('submit --text "sidecar: what is in the readme"')
+        out = worker.run_once(wcfg, self.local_call(), pathlib.Path(self.tmp) / "w2")
+        self.assertEqual((out["did"], out["ok"], out["view"]), ("ran", True, "tree"))
+        summary = self.task(a["task_id"])["result_summary"]
+        self.assertIn("README.md", summary)
+        self.assertIn("tree=True", summary)
+        self.assertNotIn(".env", summary)       # ignored files never reach the executor
+        self.assertNotIn("link-out", summary)   # nor does a committed link that could point outside
+        self.assertFalse((pathlib.Path(self.tmp) / "w2" / "tree").exists())  # the copy is removed afterwards
+        self.assertTrue((repo / ".env").exists())
+
+    def test_worker_without_a_project_folder_runs_the_executor_with_no_files(self):
+        wcfg = {"name": "pro", "projects": {},
+                "executors": {"claude": {"argv": ECHO, "argv_in_tree": self.LIST_TREE, "timeout_seconds": 20}}}
+        a = self.muse('submit --text "sidecar: a question"')
+        out = worker.run_once(wcfg, self.local_call(), pathlib.Path(self.tmp) / "w3")
+        self.assertEqual((out["ok"], out["view"]), (True, "none"))
+        self.assertNotIn("tree=True", self.task(a["task_id"])["result_summary"])
+
+    def test_worker_reports_failure_when_the_project_folder_cannot_be_copied(self):
+        wcfg = {"name": "pro", "projects": {"sidecar": {"repo": str(pathlib.Path(self.tmp) / "missing")}},
+                "executors": {"claude": {"argv": ECHO, "argv_in_tree": self.LIST_TREE, "timeout_seconds": 20}}}
+        a = self.muse('submit --text "sidecar: a question"')
+        out = worker.run_once(wcfg, self.local_call(), pathlib.Path(self.tmp) / "w4")
+        self.assertEqual((out["did"], out["ok"]), ("ran", False))
+        t = self.task(a["task_id"])
+        self.assertNotEqual(t["state"], "done")
+        self.assertIn("could not prepare", t["result_summary"])
 
     def test_stale_lease_is_refused_and_expiry_requeues_then_fails(self):
         a = self.muse('submit --text "sidecar: slow job"')

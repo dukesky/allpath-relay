@@ -118,7 +118,9 @@ documents were not rendered during this phase.
 | Muse's acceptance of relay, 2026-12-19 14:16 PST | The first rules message (typed ~12:50) never reached Muse; it was typed again at ~14:14 once the app could send (`m0/air/muse-relay-rules-v1.md`). The host's call log then shows from Muse's key: `digest` exit 0; `submit` twice with the same external id, both exit 0, one task (`duplicate: true` on the second, as Muse reported); `worker-next` refused, exit 1. Muse says it stored the rules in long-term memory (its statement, not checked). The worker on the Pro then ran the stand-in for that task and Muse read the digest back as "reported — the executor says so, nobody checked". |
 | First real round trip, 2026-12-19 14:19–14:21 PST | Owner signed the `claude` CLI in on the Pro. The worker's config gained a `claude` executor: `claude -p --output-format json --model sonnet --restricted --tools "" --strict-mcp-config` (no tools, no MCP servers, user settings ignored; a probe run answered that nothing about the owner's machines was in its context — its own statement). Muse filed a `scratch` question at the lead's request; the ledger routed it to `claude`; the worker leased it, Claude Code answered in three sentences, the task is *done*, label `reported`; event log intact (12 events); trading service health and pid unchanged. The run used the plan login (no API key in the environment); the usage figure in the CLI's output is an estimate, not a charge (inference). |
 
-Not verified: an executor with any tool or any repository; Codex; the hand-off path with a real chat product;
+| Project list and read-only view, 2026-12-19 ~15:00 PST | The owner asked the lead to derive the project list from what is on the Pro. Thirteen projects are configured on the control host (ids and aliases are in `private/`, since some are unpublished work); the assistant was given the ids. Worker change: if its own config names a repository for the task's project, the executor starts in a throwaway copy of the last commit (tracked files only, links removed) — 3 new tests, 32 pass. Probe with the real CLI (`--restricted --tools "Read,Grep,Glob"`): files inside the copy readable, a canary file outside it and `/etc/hosts` refused. Then end to end: the assistant filed a question about this repository's README, the answer (5 table rows, first words of each) matched the file, the copy was removed afterwards, event log intact (16 events), trading service unchanged. Only six public repositories have a folder configured. Codex CLI updated 0.38.0 → 0.179.0 at the owner's request; it reads its config and reports a ChatGPT login. |
+
+Not verified: an executor that changes anything; Codex as an executor; the hand-off path with a real chat product;
 memory shaping a brief (vault empty); anything unattended; whether Muse keeps the rules across sessions.
 
 ## 6. Open items
@@ -140,14 +142,15 @@ the hand-off transport for ChatGPT; triage on twenty real ideas; review on real 
 ## 7. Next steps
 
 **Open right now**
-1. What a real executor may touch. Today `claude` runs with no tools in a temporary folder, so it can only
-   answer in text. The next step is a per-project working folder on the Pro and a tool list per tier (read-only
-   first), which needs item 2.
-2. Owner: the real project list (ids, aliases, which executor by default, which are restricted, where each
-   lives on the Pro). The deployed config has two projects, `scratch` and `relay`.
-3. Owner: confirm usage credits are off (P4) before any unattended agent run; update the Codex CLI (0.38.0
-   cannot parse its config).
-4. A way to run the worker without the lead starting it by hand (it is run with `--once`).
+1. Owner's decision: may the executor read the committed files of his *private* repositories? Today it may read
+   only public ones; everything else gets a text answer with no files. The answers travel back through the
+   assistant's vendor, which is why this is his call.
+2. Owner: check Settings > Usage on the vendor's site to see whether usage credits (pay-as-you-go overage) are
+   enabled; he believes not. Until checked, executors stay on a non-Fable model and no unattended runs.
+3. A way to run the worker without the lead starting it by hand (it is run with `--once`).
+4. Codex as an executor: the CLI is updated (0.179.0, signed in), but its read-only sandbox can still read
+   files outside the project, so it is not wired in yet.
+5. Writing tasks (edit, test, pull request) are not designed into the worker at all yet.
 
 **Then:** the vault's first owner-confirmed rules (it is empty); count twenty real captures; then the review
 layer, relay's own notification channel, cloud sessions.

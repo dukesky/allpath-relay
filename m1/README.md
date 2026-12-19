@@ -2,8 +2,8 @@
 
 Status 2026-12-19: tested locally and **deployed on the Air behind the fixed-verb gate** (`deploy/`). Muse has
 filed through it with its restricted key, and one request went Muse → ledger → Claude Code on the Pro (no
-tools, text answer) → Muse. No Codex or ChatGPT call has been made through it, and no task that changes files
-has run. `deploy/worker.example.json` shows the worker's side.
+tools, text answer) → Muse. A later request was answered from a read-only copy of a repository's committed
+files (`argv_in_tree`). No Codex or ChatGPT call has been made through it, and no task that changes files has run. `deploy/worker.example.json` shows the worker's side.
 
 What it is: the smallest control plane that makes "say it to Muse, an agent does it, read the result back from
 Muse" one traceable loop. About 1,150 lines of Python, standard library only, Python 3.9+ (the Air's system
@@ -33,7 +33,7 @@ flowchart LR
 | `relay/route.py` | Deterministic project routing (rules settled in the M0 triage tests). |
 | `relay/memory.py` | Vault of Markdown items plus a search index rebuilt from the files. Only `active` items steer or are shown to an executor; steering items always start `proposed` and only the owner activates them. |
 | `relay/store.py` | SQLite ledger, hash-chained event log. |
-| `relay/worker.py`, `relay/runner.py` | A worker on an agent-capable host pulls one task, runs the executor command from **its own** config, reports. Credential variables are removed from the executor's environment. |
+| `relay/worker.py`, `relay/runner.py` | A worker on an agent-capable host pulls one task, runs the executor command from **its own** config, reports. Credential variables are removed from the executor's environment. When the worker's config names a repository for the task's project, the executor starts inside a throwaway copy of that repository's last commit (tracked files only, links removed), so ignored files such as `.env` are never in view. |
 | `relay/cli.py` | The owner's command line (everything, including approving, memory and pause). |
 
 ## How a request is decided
@@ -49,7 +49,7 @@ flowchart LR
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 29 tests
+cd m1 && python3 -m unittest discover -s tests      # 32 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -57,7 +57,7 @@ cd m1 && python3 -m unittest discover -s tests      # 29 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 29 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 32 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Not tested |
 | Muse actually calling it | Not tested; needs the owner and Muse |
 | Starting Claude Code from the worker | Not tested; the `claude` CLI in the Pro's shell is not signed in |

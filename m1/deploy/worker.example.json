@@ -37,7 +37,24 @@
         "",
         "--strict-mcp-config"
       ],
-      "timeout_seconds": 600
+      "timeout_seconds": 600,
+      "argv_in_tree": [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "sonnet",
+        "--restricted",
+        "--tools",
+        "Read,Grep,Glob",
+        "--strict-mcp-config"
+      ]
+    }
+  },
+  "projects": {
+    "relay": {
+      "repo": "<path to a checkout whose committed files the agent may read>"
     }
   }
 }

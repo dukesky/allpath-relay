@@ -7,7 +7,14 @@ tell a worker what command to run.
 worker.json:
   {"name": "pro",
    "control": ["ssh", "relay-air"],                      # argv prefix that reaches relay.gate as principal worker
-   "executors": {"claude": {"argv": ["claude", "-p", "--output-format", "json"], "timeout_seconds": 1800}}}
+   "projects": {"sidecar": {"repo": "/path/to/checkout"}},   # optional, and known only to this worker
+   "executors": {"claude": {"argv": ["claude", "-p", "--output-format", "json"],          # started with no files
+                            "argv_in_tree": ["claude", "-p", "--output-format", "json"],  # started inside the copy
+                            "timeout_seconds": 1800}}}
+
+When the task's project has a "repo" here and the executor has "argv_in_tree", the executor starts inside a
+throwaway copy of that repository's last commit: tracked files only, links removed. Files git ignores (.env,
+credentials, local databases) and uncommitted work are never in the copy. Otherwise "argv" runs in an empty folder.
 """
 from __future__ import annotations
 
@@ -16,6 +23,7 @@ import json
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,6 +42,26 @@ def ssh_transport(prefix: list):
     return call
 
 
+def export_tree(repo: str, dest: pathlib.Path) -> bool:
+    """Copies the last commit of repo into dest: committed files only, and no links."""
+    dest.mkdir(parents=True, exist_ok=True)
+    try:
+        git = subprocess.Popen(["git", "-C", repo, "archive", "--format=tar", "HEAD"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        tar = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=git.stdout, stderr=subprocess.DEVNULL, timeout=300)
+        git.stdout.close()
+        if git.wait(timeout=300) != 0 or tar.returncode != 0:
+            return False
+    except (OSError, subprocess.SubprocessError):
+        return False
+    for root, dirs, files in os.walk(str(dest)):
+        for name in dirs + files:
+            path = os.path.join(root, name)
+            if os.path.islink(path):
+                os.unlink(path)
+    return True
+
+
 def run_once(cfg: dict, call, workdir=None) -> dict:
     reply = call(["worker-next", "--executors", ",".join(sorted(cfg["executors"]))])
     if not reply.get("ok"):
@@ -49,18 +77,31 @@ def run_once(cfg: dict, call, workdir=None) -> dict:
     rundir = pathlib.Path(workdir or tempfile.mkdtemp(prefix="relay-run-"))
     rundir.mkdir(parents=True, exist_ok=True)
     (rundir / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf8")
+    repo = (cfg.get("projects", {}).get(brief.get("project")) or {}).get("repo")
+    argv, cwd, view = list(ex["argv"]), None, "none"
+    if repo and ex.get("argv_in_tree"):
+        cwd = rundir / "tree"
+        if not export_tree(repo, cwd):
+            shutil.rmtree(str(cwd), ignore_errors=True)
+            call(["worker-report", "--task", brief["task_id"], "--lease", brief["lease_id"], "--status", "failed"],
+                 "worker could not prepare the project's files")
+            return {"did": "ran", "task": brief["task_id"], "ok": False, "reported": True, "view": "failed"}
+        argv, view = list(ex["argv_in_tree"]), "tree"
     saved = {k: os.environ.pop(k) for k in engine.SECRET_ENV if k in os.environ}
     try:
-        runner.run(str(rundir), int(ex.get("timeout_seconds", 1800)), list(ex["argv"]))
+        runner.run(str(rundir), int(ex.get("timeout_seconds", 1800)), argv, cwd)
     finally:
         os.environ.update(saved)
+        if cwd:
+            shutil.rmtree(str(cwd), ignore_errors=True)
     ok, summary, session_ref = engine.read_run(str(rundir))
     args = ["worker-report", "--task", brief["task_id"], "--lease", brief["lease_id"],
             "--status", "done" if ok else "failed"]
     if session_ref:
         args += ["--session", str(session_ref)]
     rep = call(args, summary)
-    return {"did": "ran", "task": brief["task_id"], "ok": ok, "reported": bool(rep.get("ok")), "rundir": str(rundir)}
+    return {"did": "ran", "task": brief["task_id"], "ok": ok, "reported": bool(rep.get("ok")), "rundir": str(rundir),
+            "view": view}
 
 
 def main() -> int:

@@ -5,8 +5,8 @@ right agent, remembers your rules, and reads the result back to you.
 
 > **Status (2026-12-19): research and design finished; the walking skeleton runs on the author's own two
 > machines. A request has gone the whole way once: filed by the voice assistant, routed by the ledger, answered
-> by an unmodified Claude Code that was given no tools, and read back by the assistant with its label. No task
-> that changes files has run, memory is empty, and a person still starts the worker by hand.** This repository
+> by an unmodified Claude Code that could at most read a copy of committed files, and read back by the assistant
+> with its label. No task that changes files has run, memory is empty, and a person still starts the worker by hand.** This repository
 > is published as a design record and a set of small experiments, not as a product you can install.
 
 中文简介见[本页末尾](#中文简介)，十分钟版的中文总结见 [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md)。
@@ -43,8 +43,8 @@ How to read it:
 - **Blue cards are the agents that do the work.** Everything else files, routes, records or reads back.
 - **Red letters are where the human acts:** talking to the assistant; deciding and approving from a terminal
   with their own key, which never passes through the assistant; pasting a hand-off card into a research chat.
-- **Dashed means designed but not yet run** on the author's machines. Claude Code has run through it once with
-  every tool removed (a text answer only); see [Verified and not verified](#verified-and-not-verified).
+- **Dashed means designed but not yet run** on the author's machines. Claude Code has run through it read-only
+  (text answers, at most from a copy of committed files; no edits, no commands); see [Verified and not verified](#verified-and-not-verified).
 
 Principles the design ended up with, most of them after two independent reviews rejected the first draft:
 
@@ -108,9 +108,9 @@ question, and a command outside the allowed list is refused. See [`m1/README.md`
 
 | Verified | Not verified |
 |---|---|
-| The spikes reproduce from their scripts | A coding agent that is allowed to do anything (read a repository, edit, run tests); only a no-tools text answer has run |
-| The skeleton's 29 tests and its demo, on Python 3.9 and 3.12 | Memory in use: the vault is empty, so no rule or record has shaped a brief |
-| One request end to end over real SSH: filed by the assistant with its restricted key (a repeat delivery made no second task), leased by a worker on another machine with a key that can do nothing else, answered by Claude Code with no tools, labelled *reported*, read back by the assistant as "reported, not checked" | The hand-off path with a real chat product; a second executor; the review layer; anything unattended (a person started the worker) |
+| The spikes reproduce from their scripts | A coding agent that may change anything (edit, run tests, open a pull request); so far it only answers in text, from nothing or from a read-only copy of committed files |
+| The skeleton's 32 tests, on Python 3.9 and 3.12 | Memory in use: the vault is empty, so no rule or record has shaped a brief |
+| One request end to end over real SSH: filed by the assistant with its restricted key (a repeat delivery made no second task), leased by a worker on another machine with a key that can do nothing else, answered by Claude Code with no tools, labelled *reported*, read back by the assistant as "reported, not checked". A second request was answered from a read-only copy of a repository's committed files, and the answer matched the file | The hand-off path with a real chat product; a second executor; the review layer; anything unattended (a person started the worker) |
 | The fixed-verb gate in `m0/air/`: its tests, and real use on one machine | The twelve hands-on integration tests in `m0/RUNBOOK.md` |
 | Vendor capabilities as documented on the dates in the research notes | Whether those capabilities behave as documented when run unattended |
 
