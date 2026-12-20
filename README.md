@@ -6,7 +6,7 @@ right agent, remembers your rules, and reads the result back to you.
 > **Status (2026-12-19): research and design finished; the walking skeleton runs on the author's own two
 > machines. A request has gone the whole way once: filed by the voice assistant, routed by the ledger, answered
 > by an unmodified Claude Code that could at most read a copy of committed files, and read back by the assistant
-> with its label. The worker now fetches tasks on a timer, with a daily limit and a stop file. Memory is wired in: a brief carries the owner's confirmed rules, matching records and the project's last few results, and the assistant can pass on things to remember that stay inert until the owner confirms them. No task that changes files has run, and no rule of the owner's is confirmed yet.** This repository
+> with its label. The worker now fetches tasks on a timer, with a daily limit and a stop file. Memory is wired in: a brief carries the owner's confirmed rules, matching records and the project's last few results, and the assistant can pass on things to remember that stay inert until the owner confirms them. The owner's first sixteen rules and facts are confirmed and reach every brief. An executor can now change code: it edits a throwaway copy, and the worker turns what changed into a new local branch, never touching the checkout and never pushing. Nothing runs the changed code yet, and nothing reviews it.** This repository
 > is published as a design record and a set of small experiments, not as a product you can install.
 
 中文简介见[本页末尾](#中文简介)，十分钟版的中文总结见 [EXECUTIVE_SUMMARY.md](EXECUTIVE_SUMMARY.md)。
@@ -109,7 +109,9 @@ question, and a command outside the allowed list is refused. See [`m1/README.md`
 | Verified | Not verified |
 |---|---|
 | The spikes reproduce from their scripts | A coding agent that may change anything (edit, run tests, open a pull request); so far it only answers in text, from nothing or from a read-only copy of committed files |
-| The skeleton's 45 tests, on Python 3.9 and 3.12 | Memory with the owner's real rules: sixteen drafted items wait for his confirmation, so none has steered a task. Whether retrieval picks the right items once there are hundreds |
+| The skeleton's 91 tests, on Python 3.9 and 3.12 | Whether retrieval picks the right memory items once there are hundreds |
+| The owner's sixteen confirmed items in use: a question asked in English came back in Chinese, as his first rule says, and the lease's record lists the ten global rules that went into the brief | A rule that changes routing or holds a task, on the real host (tests only) |
+| A code change on the real path: a request routed to the write executor; the worker made branch `relay/<task>` whose only parent is the copied commit and whose diff was the one line asked for; the checkout's files, index, HEAD and current branch were unchanged; the report began with what the worker saw | The changed code being run or tested; a review by a second agent; anything pushed or merged (deliberately the owner's step); a hostile executor (tests with stand-ins only) |
 | Memory on the real path, with one self-test item (since retired): an answer that could only come from the vault item; a follow-up that could only be answered from the previous task's result; the item ids recorded with the lease | |
 | One request end to end over real SSH: filed by the assistant with its restricted key (a repeat delivery made no second task), leased by a worker on another machine with a key that can do nothing else, answered by Claude Code with no tools, labelled *reported*, read back by the assistant as "reported, not checked". A second request was answered from a read-only copy of a repository's committed files, and the answer matched the file. With the worker on a one-minute timer, a request filed by the assistant was fetched and answered with no one starting anything, and the stop file halted fetching | The hand-off path with a real chat product; a second executor; the review layer; the timer over days (sleep, network loss, hitting the daily limit in real use) |
 | The fixed-verb gate in `m0/air/`: its tests, and real use on one machine | The twelve hands-on integration tests in `m0/RUNBOOK.md` |
@@ -150,4 +152,4 @@ grew next to. relay is separate from it and does not touch it.
 
 **几条原则：** 账本所在的机器不运行任何 agent；助手只能转交、提问、回读，不能批准；厂商的 agent 原样使用，不绕过任何使用限制；记忆是自己手里的 Markdown 文件；每个结果都标明检查到了哪一步（已报告、已审阅、已验证）。
 
-**现在的状态：** 调研和设计完成；最小骨架已部署在作者自己的两台机器上，并跑通了一次完整往返：语音助手提交 → 账本分派 → 不带任何工具的 Claude Code 文字回答 → 助手按“已报告、未检查”读回。执行端现在按定时器自动取任务，带每日上限和停用开关。记忆已经接进流程：任务说明会带上已确认的规则、相关记录和同一项目最近几次的结果；助手可以转交“要记住的话”，但在本人确认之前不起任何作用。还没有跑过会改文件的任务，也还没有一条规则被本人确认。这个仓库目前是设计记录和几个小实验，不是可以直接安装的产品。
+**现在的状态：** 调研和设计完成；最小骨架已部署在作者自己的两台机器上，并跑通了一次完整往返：语音助手提交 → 账本分派 → 不带任何工具的 Claude Code 文字回答 → 助手按“已报告、未检查”读回。执行端现在按定时器自动取任务，带每日上限和停用开关。记忆已经接进流程：任务说明会带上已确认的规则、相关记录和同一项目最近几次的结果；助手可以转交“要记住的话”，但在本人确认之前不起任何作用。本人的头十六条规则和事实已确认，并进入每个任务说明。执行器现在可以改代码：它只在一份用完即弃的副本里改，执行端把改动做成一个新的本地分支，不碰工作目录，也不推送。改出来的代码还没有被运行过，也没有第二个 agent 审过。这个仓库目前是设计记录和几个小实验，不是可以直接安装的产品。

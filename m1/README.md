@@ -62,10 +62,28 @@ The vault is one Markdown file per item (`rule`, `preference`, `decision`, `fact
 Not here yet: expiry dates, superseding links, a sensitivity label, any model that extracts or merges items, and a
 vendor session being resumed (the thread is carried by `recent` instead).
 
+## Changing code
+
+An executor whose worker config says `"mode": "write"` works in the same throwaway copy as a read-only one, with
+edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not the executor, decides what happened:
+
+1. It compares the copy with what it wrote there, reading every file through handles that never follow a link.
+   Links, anything under `.git`, oversized files and paths that collide with a committed item left out of the copy
+   are refused and listed. Over 200 files or 5 MB changed: no branch.
+2. It builds one commit on top of the copied commit in the repository's object store, through a temporary index
+   and plumbing commands only, with hooks, filters, signing and the user's git config switched off, under a
+   machine identity. Committed items that were left out of the copy (media, large files, links) are carried over
+   unchanged.
+3. It creates `relay/<task id>` and never moves an existing branch. The checkout's files, index, HEAD and current
+   branch are not touched. Nothing is pushed or merged: that is the owner's step.
+4. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
+   second look such as CI or git settings, `checks: none run`), then, under a separator, the executor's own
+   account, which nothing has checked.
+
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 45 tests
+cd m1 && python3 -m unittest discover -s tests      # 91 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -73,10 +91,13 @@ cd m1 && python3 -m unittest discover -s tests      # 45 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 45 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 91 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
-| Starting Claude Code from the worker | Done, read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files |
+| Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
+| Running or testing changed code | Not done. Nothing from a repository is run. `relay/confine.py` (in progress) is the precondition |
+| Work the owner starts himself | `note` from the worker's key and `deploy/claude-session-hook.py` exist; the hook is not registered anywhere yet |
+| Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker | Not wired in: its read-only sandbox can still read files outside the project |
 | ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
 | Result quality | Every result is labelled `reported`: the executor's own claim, unchecked. Review is the next layer |
