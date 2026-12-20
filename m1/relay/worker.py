@@ -48,7 +48,7 @@ import sys
 import tempfile
 import time
 
-from . import engine, runner, workspace
+from . import engine, review, runner, workspace
 
 
 def ssh_transport(prefix: list):
@@ -119,13 +119,16 @@ def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo
     """
     tid = brief["task_id"]
     out = {"did": "ran", "task": tid, "ok": False, "reported": False, "rundir": str(rundir), "view": "write",
-           "branch": None, "modified": 0, "added": 0, "deleted": 0, "refused": 0, "checks": "none"}
+           "branch": None, "modified": 0, "added": 0, "deleted": 0, "refused": 0, "checks": "none", "review": "none"}
     facts = {"project": brief.get("project"), "branch": None, "checks": "none run"}
+    second = ""   # the reviewer's text, if a second agent read the change
 
     def report(ok: bool, text: str, session_ref=None) -> dict:
         args = ["worker-report", "--task", tid, "--lease", brief["lease_id"], "--status", "done" if ok else "failed"]
         if session_ref:
             args += ["--session", str(session_ref)]
+        if out["review"] in ("approve", "concerns", "unclear"):
+            args += ["--reviewed-by", str(ex["review_by"]), "--verdict", out["review"]]
         workspace.record(rundir, facts)
         out.update(ok=ok, reported=bool(call(args, text).get("ok")))
         return out
@@ -178,10 +181,21 @@ def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo
                 facts["checks"], out["checks"] = checked["line"], checked["state"]
                 if checked["state"] == "failed":
                     facts["problem_after"] = "the project's check fails with this change"
+                if ex.get("review_by"):
+                    if checked["state"] == "failed":
+                        seen = {"state": "not-run", "line": "not run (the check failed)", "text": ""}
+                    else:
+                        seen = review.run((cfg.get("reviewers") or {}).get(ex["review_by"]), str(ex["review_by"]),
+                                          repo, base, made["commit"], brief, workspace.observed_block(facts),
+                                          summary, rundir, max_file)
+                    facts["review"], out["review"], second = seen["line"], seen["state"], seen["text"]
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 facts["problem"] = "could not make the branch: %s" % exc
     out["branch"] = facts["branch"]
-    text = "%s\n%s\n%s" % (workspace.observed_block(facts), workspace.CLAIM_HEADER, summary)
+    text = workspace.observed_block(facts)
+    if second:
+        text += "\n%s\n%s" % (workspace.REVIEW_HEADER % ex["review_by"], second)
+    text += "\n%s\n%s" % (workspace.CLAIM_HEADER, summary)
     return report(ok and not facts.get("problem") and not facts.get("problem_after"), text, session_ref)
 
 

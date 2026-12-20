@@ -26,12 +26,13 @@ from .textindex import contains
 
 TIERS = ["R0", "R1", "R2", "R3"]
 OPEN_STATES = ("captured", "needs_clarify", "waiting_decision", "ready", "leased", "running", "handoff")
-LABELS = ("reported", "reviewed", "verified")  # this skeleton only ever produces "reported"
+LABELS = ("reported", "reviewed", "verified")  # "verified" is not produced yet
 MAX_TEXT = 4000
 MAX_REMEMBER = 1000
 RECENT = 3   # how many finished tasks of the same project a brief carries
 MAX_SUMMARY = 2000
 MAX_NOTE = 600
+REVIEW_VERDICTS = ("approve", "concerns", "unclear")
 NOTES_IN_DIGEST = 10
 NOTE_SOURCE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 NOTE_SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$")
@@ -305,12 +306,17 @@ def pack(ctx, t) -> dict:
     return b
 
 
-def complete(ctx, tid: str, ok: bool, summary: str, actor: str, session_ref=None) -> dict:
+def complete(ctx, tid: str, ok: bool, summary: str, actor: str, session_ref=None, review=None) -> dict:
+    """review: (reviewer name, verdict) when a second agent read the result. Only "approve" on a finished task
+    raises the label to "reviewed"; concerns or an unclear answer leave it at "reported"."""
     conn = ctx.conn
     t = _task(ctx, tid)
     summary = (summary or "").strip()[:MAX_SUMMARY]
+    label = "reviewed" if ok and review and review[1] == "approve" else "reported"
+    if review:
+        store.event(conn, tid, "review", actor, by=review[0], verdict=review[1])
     if ok:
-        store.set_state(conn, tid, "done", actor, result_label="reported", result_summary=summary,
+        store.set_state(conn, tid, "done", actor, result_label=label, result_summary=summary,
                         lease_id=None, lease_until=None)
     else:
         store.set_state(conn, tid, "failed", actor, result_summary=summary, lease_id=None, lease_until=None)
@@ -320,7 +326,7 @@ def complete(ctx, tid: str, ok: bool, summary: str, actor: str, session_ref=None
                      (t["project"], t["executor"], str(session_ref)[:200], store.now()))
     for audience in sorted({t["principal"], "owner"}):
         store.message(conn, audience, tid, "result", ok=ok, executor=t["executor"], project=t["project"],
-                      label="reported" if ok else None)
+                      label=label if ok else None)
     return _public(_task(ctx, tid))
 
 
@@ -421,13 +427,19 @@ def worker_next(ctx, worker: str, executors: list):
     return dict(pack(ctx, _task(ctx, t["id"])), lease_id=lease)
 
 
-def worker_report(ctx, worker: str, tid: str, lease_id: str, status: str, summary: str = "", session_ref=None) -> dict:
+def worker_report(ctx, worker: str, tid: str, lease_id: str, status: str, summary: str = "", session_ref=None,
+                  reviewed_by=None, verdict=None) -> dict:
     t = _task(ctx, tid)
     if t["state"] != "leased" or t["lease_id"] != lease_id:
         raise Refused("stale or unknown lease; report ignored")
     if status not in ("done", "failed"):
         raise Refused("status must be done or failed")
-    return complete(ctx, tid, status == "done", summary, "worker:" + worker, session_ref=session_ref)
+    review = None
+    if reviewed_by is not None or verdict is not None:
+        if not NOTE_SOURCE.match(reviewed_by or "") or verdict not in REVIEW_VERDICTS:
+            raise Refused("a review needs a reviewer name and a verdict of: " + ", ".join(REVIEW_VERDICTS))
+        review = (reviewed_by, verdict)
+    return complete(ctx, tid, status == "done", summary, "worker:" + worker, session_ref=session_ref, review=review)
 
 
 def handoff_result(ctx, principal: str, tid: str, summary: str) -> dict:
@@ -527,7 +539,8 @@ def digest(ctx, principal: str) -> dict:
         "SELECT id, type, scope, title, source FROM mem_items WHERE status='proposed' AND scope IN (%s) "
         "ORDER BY scope, id" % ",".join("?" * len(scopes)), scopes)]
     out = {"for": principal, "done": done, "waiting_on_you": waiting, "not_done": not_done,
-           "note": "label 'reported' means the executor says so and nothing has checked it",
+           "note": "label 'reported' means the executor says so and nothing has checked it; 'reviewed' means a second "
+                   "agent read the change and raised no concerns, which is an opinion, not a test",
            "paused": store.flag(conn, "paused") == "1",
            "memory_waiting_on_owner": len(proposed),
            "elsewhere": notes(ctx, principal)}

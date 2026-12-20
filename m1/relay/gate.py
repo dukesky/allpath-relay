@@ -60,6 +60,8 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--lease", required=True)
         s.add_argument("--status", required=True)
         s.add_argument("--session")
+        s.add_argument("--reviewed-by")
+        s.add_argument("--verdict")
     if "note" in allowed:
         s = sub.add_parser("note", add_help=False)
         s.add_argument("--project", required=True)
@@ -110,7 +112,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = {"brief": engine.worker_next(ctx, principal, args.executors.split(","))}
         elif args.cmd == "worker-report":
             res = engine.worker_report(ctx, principal, args.task, args.lease, args.status,
-                                       stdin_text[: engine.MAX_SUMMARY * 4], args.session)
+                                       stdin_text[: engine.MAX_SUMMARY * 4], args.session,
+                                       args.reviewed_by, args.verdict)
         elif args.cmd == "note":
             res = engine.note(ctx, principal, args.project, args.source, args.session,
                               stdin_text[: engine.MAX_NOTE * 4])

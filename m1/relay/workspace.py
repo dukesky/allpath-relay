@@ -33,6 +33,7 @@ SAFE_GIT = ["-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", 
             "-c", "core.splitIndex=false", "-c", "index.threads=1"]
 OBSERVED_HEADER = "[observed by the worker]"
 CLAIM_HEADER = "---- the executor's own account (not checked) ----"
+REVIEW_HEADER = "---- a second agent's review (%s; an opinion, not a check) ----"
 # Changed paths a reviewer should look at twice: they change how git, CI or tooling behave, not just content.
 ATTENTION = re.compile(r"(^|/)(\.gitattributes|\.gitmodules|\.gitignore|\.pre-commit-config\.yaml)$|"
                        r"^(\.github|\.husky|\.githooks|\.circleci)/")
@@ -278,6 +279,34 @@ def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, r
     return {"commit": commit, "shortstat": stat_line or "no line changes"}
 
 
+def confined_run(argv: list, env: dict, cwd: str, timeout: int, stdin: bytes = None) -> dict:
+    """Runs an already-confined command with pipes, kills its whole process group afterwards, and returns
+    {"out": bytes (stdout and stderr together), "exit", "timed_out", "seconds"}."""
+    started = time.time()
+    proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    timed_out = False
+    try:
+        out, _ = proc.communicate(stdin, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    finally:
+        try:  # whatever it started dies with it
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    if timed_out:
+        out, _ = proc.communicate()
+    return {"out": out or b"", "exit": proc.returncode, "timed_out": timed_out,
+            "seconds": round(time.time() - started, 1)}
+
+
+def diff_text(repo: str, base: str, commit: str) -> str:
+    """The change as a unified diff, made without the repository's own diff drivers."""
+    return _git(repo, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", base, commit],
+                _git_env()).decode("utf8", "replace")
+
+
 def _run_check(repo: str, rev: str, spec: dict, rundir: pathlib.Path, name: str, max_file: int) -> dict:
     """One confined run of the check in a clean copy of rev. Output goes to <rundir>/<name>-output.txt."""
     copy, tmp = rundir / name, rundir / (name + "-tmp")
@@ -293,24 +322,10 @@ def _run_check(repo: str, rev: str, spec: dict, rundir: pathlib.Path, name: str,
         tools = spec.get("tool_dirs") or confine.python_tool_dirs(argv[0])
         timeout = int(spec.get("timeout_seconds", 300))
         argv, env = confine.wrap(argv, copy, tool_dirs=tools, network=False, tmp=str(tmp))
-        started = time.time()
-        proc = subprocess.Popen(argv, env=env, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, start_new_session=True)
-        timed_out = False
-        try:
-            out, _ = proc.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-        finally:
-            try:  # whatever the check started dies with it
-                os.killpg(proc.pid, signal.SIGKILL)
-            except OSError:
-                pass
-        if timed_out:
-            out, _ = proc.communicate()
-        (rundir / (name + "-output.txt")).write_bytes(out[-200_000:])
-        return {"ran": True, "exit": proc.returncode, "timed_out": timed_out, "timeout": timeout,
-                "seconds": round(time.time() - started, 1)}
+        res = confined_run(argv, env, str(cwd), timeout)
+        (rundir / (name + "-output.txt")).write_bytes(res["out"][-200_000:])
+        return {"ran": True, "exit": res["exit"], "timed_out": res["timed_out"], "timeout": timeout,
+                "seconds": res["seconds"]}
     except (confine.ConfinementUnavailable, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
         return {"ran": False, "why": "confinement is not available on this machine"
                 if isinstance(exc, confine.ConfinementUnavailable) else "the check could not be started (%s)"
@@ -377,6 +392,8 @@ def observed_block(facts: dict) -> str:
         if touchy:
             lines.append("look closely: %s" % _listing(touchy))
     lines.append("checks: %s" % facts.get("checks", "none run"))
+    if facts.get("review"):
+        lines.append("review: %s" % facts["review"])
     return "\n".join(lines)
 
 

@@ -1,5 +1,6 @@
 """Tests for the write mode of the worker: an executor's changes come back as a new local branch and nothing else.
 Standard library only:  python3 -m unittest discover -s tests -v"""
+import json
 import os
 import pathlib
 import subprocess
@@ -317,3 +318,112 @@ class CheckTests(WriteBase):
         self.assertEqual(out["checks"], "passed")
         tid, out, t = self.run_task(self.checked(repo, "print(1)", argv=edit, cwd="../.."), text="sidecar: again")
         self.assertEqual(out["checks"], "not-run")
+
+
+def reviewer(code: str, **confine_spec) -> dict:
+    """A stand-in second agent: reads the review request on standard input, prints its review."""
+    return {"argv": [REAL_PY, "-I", "-c", "import sys; req = sys.stdin.read()\n" + code], "timeout_seconds": 30,
+            "confine": dict({"network": False}, **confine_spec)}
+
+
+@unittest.skipUnless(confine.can_apply(), "needs the macOS sandbox, and not to be inside one already")
+class ReviewTests(WriteBase):
+    def reviewed(self, repo, code, argv=EDIT_ADD_DELETE, check_code=None, **confine_spec):
+        cfg = self.wcfg(repo, argv, review_by="second")
+        cfg["reviewers"] = {"second": reviewer(code, **confine_spec)}
+        if check_code:
+            cfg["projects"]["sidecar"]["check"] = check(check_code)
+        return cfg
+
+    def events(self, tid, kind):
+        return [json.loads(r["data"]) for r in tr.engine.Ctx(self.cfg_path).conn.execute(
+            "SELECT data FROM events WHERE task_id=? AND kind=?", (tid, kind))]
+
+    def test_an_approving_review_is_reported_and_the_result_is_labelled_reviewed(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.reviewed(repo, "print('VERDICT: approve\\nDoes what was asked.')"))
+        head = t["result_summary"].partition(workspace.CLAIM_HEADER)[0]
+        self.assertEqual((t["state"], t["result_label"], out["review"]), ("done", "reviewed", "approve"))
+        self.assertIn("review: approve (by second", head)
+        self.assertIn("Does what was asked.", head.partition(workspace.REVIEW_HEADER % "second")[2])
+        self.assertEqual(self.events(tid, "review"), [{"by": "second", "verdict": "approve"}])
+
+    def test_a_review_with_concerns_leaves_the_label_at_reported_and_does_not_fail_the_task(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.reviewed(repo, "print('VERDICT: concerns\\nIt deletes a file nobody asked about.')"))
+        self.assertEqual((t["state"], t["result_label"], out["review"]), ("done", "reported", "concerns"))
+        self.assertIn("review: concerns (by second", t["result_summary"])
+        self.assertIn("It deletes a file nobody asked about.", t["result_summary"])
+        self.assertEqual(self.events(tid, "review"), [{"by": "second", "verdict": "concerns"}])
+
+    def test_a_review_without_a_verdict_line_counts_as_unclear(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.reviewed(repo, "print('looks fine to me, VERDICT: approve maybe')"))
+        self.assertEqual((t["result_label"], out["review"]), ("reported", "unclear"))
+
+    def test_the_reviewer_is_given_the_request_the_diff_and_what_the_worker_observed(self):
+        repo = self._repo()
+        code = ("ok = all(s in req for s in ('sidecar: make the change', '+tracked and edited', 'new.txt', "
+                "'1 modified, 1 added, 1 deleted', 'I changed what was asked'))\n"
+                "print('VERDICT: approve' if ok else 'VERDICT: concerns\\nmissing input')")
+        tid, out, t = self.run_task(self.reviewed(repo, code))
+        self.assertEqual(out["review"], "approve", t["result_summary"])
+
+    def test_the_reviewer_reads_the_new_commit_but_cannot_change_it_or_read_outside(self):
+        repo = self._repo()
+        outside = pathlib.Path(self.tmp) / "outside"
+        outside.mkdir()
+        (outside / "canary.txt").write_text("canary-9081", encoding="utf8")
+        code = ("import os\nseen = open('README.md').read().strip()\nres = []\n"
+                "for what, fn in (('write', lambda: open('README.md', 'w').write('x')),\n"
+                "                 ('read', lambda: print(open(%r).read()))):\n"
+                "    try:\n        fn(); res.append(what + ' allowed')\n"
+                "    except Exception: res.append(what + ' blocked')\n"
+                "print('VERDICT: approve\\nsaw: ' + seen + '; ' + ', '.join(res))" % str(outside / "canary.txt"))
+        tid, out, t = self.run_task(self.reviewed(repo, code))
+        self.assertIn("saw: tracked and edited; write blocked, read blocked", t["result_summary"])
+        self.assertNotIn("canary-9081", t["result_summary"])
+        self.assertEqual(git(repo, "show", "relay/%s:README.md" % tid), "tracked and edited\n")
+
+    def test_a_change_that_fails_its_check_is_not_sent_for_review(self):
+        repo = self._repo()
+        marker = "print('VERDICT: approve\\nreviewer-ran')"
+        tid, out, t = self.run_task(self.reviewed(repo, marker, check_code="import os,sys; sys.exit(1 if os.path.exists('new.txt') else 0)"))
+        self.assertEqual((t["state"], out["review"]), ("failed", "not-run"))
+        self.assertNotIn("reviewer-ran", t["result_summary"])
+
+    def test_no_change_means_no_review(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.reviewed(repo, "print('VERDICT: approve')", argv=executor("pass")))
+        self.assertEqual((t["result_label"], out["review"]), ("reported", "none"))
+
+    def test_a_reviewer_that_cannot_run_leaves_the_task_done_and_reported(self):
+        repo = self._repo()
+        cfg = self.reviewed(repo, "print('VERDICT: approve')")
+        cfg["reviewers"]["second"]["argv"][0] = "relative-python"
+        tid, out, t = self.run_task(cfg)
+        self.assertEqual((t["state"], t["result_label"], out["review"]), ("done", "reported", "not-run"))
+        self.assertIn("review: not run", t["result_summary"])
+        cfg = self.reviewed(repo, "import time; time.sleep(60)")
+        cfg["reviewers"]["second"]["timeout_seconds"] = 2
+        tid, out, t = self.run_task(cfg, text="sidecar: again")
+        self.assertEqual((t["result_label"], out["review"]), ("reported", "not-run"))
+        self.assertIn("timed out", t["result_summary"])
+
+    def test_a_long_review_is_cut_and_still_comes_before_the_executors_account(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.reviewed(repo, "print('VERDICT: concerns\\n' + 'x' * 5000)"))
+        s = t["result_summary"]
+        self.assertLess(s.index(workspace.REVIEW_HEADER % "second"), s.index(workspace.CLAIM_HEADER))
+        self.assertLess(s.count("x"), 900)
+
+    def test_only_a_known_verdict_can_be_reported_and_only_approve_changes_the_label(self):
+        a = self.muse('submit --text "sidecar: one"')
+        b = tr.gate.handle("worker", self.cfg_path, "worker-next --executors claude")["brief"]
+        bad = tr.gate.handle("worker", self.cfg_path, "worker-report --task %s --lease %s --status done --reviewed-by x "
+                             "--verdict verified" % (a["task_id"], b["lease_id"]), "text")
+        self.assertFalse(bad["ok"])
+        ok = tr.gate.handle("worker", self.cfg_path, "worker-report --task %s --lease %s --status failed --reviewed-by x "
+                            "--verdict approve" % (a["task_id"], b["lease_id"]), "text")
+        self.assertTrue(ok["ok"])
+        self.assertIsNone(self.task(a["task_id"])["result_label"])  # a failed task is never labelled reviewed
