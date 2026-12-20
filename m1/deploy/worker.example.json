@@ -53,6 +53,39 @@
         "Read,Grep,Glob",
         "--strict-mcp-config"
       ]
+    },
+    "claude-write": {
+      "mode": "write",
+      "argv": [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "sonnet",
+        "--restricted",
+        "--tools",
+        "",
+        "--strict-mcp-config"
+      ],
+      "argv_in_tree": [
+        "claude",
+        "-p",
+        "--output-format",
+        "json",
+        "--model",
+        "sonnet",
+        "--restricted",
+        "--tools",
+        "Read,Grep,Glob,Edit,Write",
+        "--permission-mode",
+        "acceptEdits",
+        "--strict-mcp-config"
+      ],
+      "timeout_seconds": 1200,
+      "max_changed_files": 200,
+      "max_changed_bytes": 5000000,
+      "max_file_bytes": 1000000
     }
   },
   "projects": {
