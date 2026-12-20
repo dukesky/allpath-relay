@@ -116,7 +116,7 @@ would pass 2000 characters, the answer is cut (marked), never the verdict.
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 169 tests
+cd m1 && python3 -m unittest discover -s tests      # 215 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -124,20 +124,22 @@ cd m1 && python3 -m unittest discover -s tests      # 169 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 169 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 215 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
 | Running or testing changed code | A project's `check` command runs against the new commit inside the macOS sandbox (`relay/confine.py`): clean copy, no network, nothing readable or writable outside it, never unconfined. Used for this repository only so far |
 | Work the owner starts himself | Done: `deploy/claude-session-hook.py`, registered as a `SessionEnd` hook in the worker machine's user settings, sends `note` (project, session id, no text by default) when a session ends inside a configured project; the digest lists them under `elsewhere` |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
-| Starting Codex from the worker as an executor | Not wired in (only as the reviewer above) |
-| ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
+| Starting Codex from the worker as an executor | For research: inside the sandbox (`confine` and `output_file` on a read-only executor), port 443 only, with its web search; the brief on standard input, the answer read from a file. Research answers are not cross-reviewed |
+| ChatGPT chats | Cannot be started by any program. Research goes to Codex on the same subscription instead; a hand-off card is still possible |
 | Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change or the answer and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
 | Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
 | Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
-| Usage guard beyond the daily count, Telegram, cloud sessions | Not in this skeleton |
+| The owner's own channel | `relay/notify.py`: a Telegram bot paired to one private chat, run on the control host inside `deploy/notify.sb` (port 443 and DNS only). Pushes results, decisions and memory proposals; buttons approve, reject, confirm or retire, each signed. Installed, waiting for the owner's bot token; never run against the real Telegram API |
+| Task kind | `submit --kind change|question|research` picks the executor through `kind_executors`; an owner's rule still wins, keyword routes are the fallback |
+| Usage guard beyond the daily count, cloud sessions | Not in this skeleton |
 
 ## Deploying to the Air (not done; needs the owner's go-ahead)
 
