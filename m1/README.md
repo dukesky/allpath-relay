@@ -76,14 +76,17 @@ edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not t
    unchanged.
 3. It creates `relay/<task id>` and never moves an existing branch. The checkout's files, index, HEAD and current
    branch are not touched. Nothing is pushed or merged: that is the owner's step.
-4. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
-   second look such as CI or git settings, `checks: none run`), then, under a separator, the executor's own
+4. If the project has a `check` in the worker's config, it copies the new commit afresh and runs the check there
+   inside the sandbox. A failure is compared with the same check on the base commit: only a failure the change
+   caused fails the task, and the branch is kept either way.
+5. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
+   second look such as CI or git settings, and the check's result), then, under a separator, the executor's own
    account, which nothing has checked.
 
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 91 tests
+cd m1 && python3 -m unittest discover -s tests      # 122 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -91,11 +94,11 @@ cd m1 && python3 -m unittest discover -s tests      # 91 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 91 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 122 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
-| Running or testing changed code | Not done. Nothing from a repository is run. `relay/confine.py` (in progress) is the precondition |
+| Running or testing changed code | A project's `check` command runs against the new commit inside the macOS sandbox (`relay/confine.py`): clean copy, no network, nothing readable or writable outside it, never unconfined. Used for this repository only so far |
 | Work the owner starts himself | `note` from the worker's key and `deploy/claude-session-hook.py` exist; the hook is not registered anywhere yet |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker | Not wired in: its read-only sandbox can still read files outside the project |
