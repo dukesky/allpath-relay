@@ -427,3 +427,232 @@ class ReviewTests(WriteBase):
                             "--verdict approve" % (a["task_id"], b["lease_id"]), "text")
         self.assertTrue(ok["ok"])
         self.assertIsNone(self.task(a["task_id"])["result_label"])  # a failed task is never labelled reviewed
+
+
+# ---------------------------------------------------------------- further rounds after a failed check or concerns
+
+# Round 1 writes a file the check rejects; with feedback in the brief (a later round) it fixes that file, and only
+# if it finds round 1's version in its copy (so it really works on the previous round's commit).
+FIX_ON_FEEDBACK = executor(
+    "if not b.get('feedback'):\n"
+    "    open('new.txt','w').write('bad\\n')\n"
+    "else:\n"
+    "    was = open('new.txt').read()\n"
+    "    open('new.txt','w').write('good\\n' if was == 'bad\\n' else 'wrong copy\\n')",
+    "round done")
+REJECT_BAD = "import os,sys; print('CHECK-SAYS-' + ('bad' if os.path.exists('new.txt') else 'none'))\n" \
+             "sys.exit(1 if os.path.exists('new.txt') and open('new.txt').read() != 'good\\n' else 0)"
+REJECT_NEW = "import os,sys; sys.exit(1 if os.path.exists('new.txt') else 0)"
+APPEND_EVERY_ROUND = executor("open('new.txt','a').write('x\\n')", "appended")
+APPROVE_GOOD = "print('VERDICT: approve\\nfine.' if '+good' in req else 'VERDICT: concerns\\nnew.txt says bad.')"
+
+
+class RoundsBase(WriteBase):
+    def rounds_cfg(self, repo, argv, rounds=3, check_code=None, review_code=None, **ex):
+        if review_code is not None:
+            ex["review_by"] = "second"
+        cfg = self.wcfg(repo, argv, **ex)
+        if rounds is not None:
+            cfg["executors"]["claude"]["max_rounds"] = rounds
+        if check_code is not None:
+            cfg["projects"]["sidecar"]["check"] = check(check_code)
+        if review_code is not None:
+            cfg["reviewers"] = {"second": reviewer(review_code)}
+        return cfg
+
+    def head(self, t):
+        return t["result_summary"].partition(workspace.CLAIM_HEADER)[0]
+
+    def chain(self, repo, branch):
+        """Commits from the branch back to (not including) HEAD of the checkout, newest first."""
+        return git(repo, "rev-list", "--first-parent", "HEAD.." + branch).split()
+
+
+@unittest.skipUnless(confine.can_apply(), "needs the macOS sandbox, and not to be inside one already")
+class RoundsTests(RoundsBase):
+    def test_a_check_broken_in_round_1_is_fixed_in_round_2_on_top_of_round_1(self):
+        repo = self._repo()
+        before = snapshot(repo)
+        base = before["head"].strip()
+        tid, out, t = self.run_task(self.rounds_cfg(repo, FIX_ON_FEEDBACK, check_code=REJECT_BAD))
+        branch = "relay/" + tid
+        self.assertEqual((t["state"], out["ok"], out["checks"], out["rounds"], out["branch"]),
+                         ("done", True, "passed", 2, branch))
+        second, first = self.chain(repo, branch)
+        self.assertEqual(git(repo, "rev-parse", branch).strip(), second)
+        self.assertEqual(git(repo, "rev-parse", second + "^").strip(), first)
+        self.assertEqual(git(repo, "rev-parse", first + "^").strip(), base)
+        self.assertEqual(git(repo, "show", branch + ":new.txt"), "good\n")
+        self.assertEqual(git(repo, "show", first + ":new.txt"), "bad\n")
+        head = self.head(t)
+        self.assertIn("rounds: 2 of 3", head)
+        self.assertIn("round 1: 1 added; checks: failed", head)
+        self.assertIn("round 2: 1 modified; checks: passed", head)
+        self.assertIn("checks: passed (exit 0", head)
+        self.assertIn("files: 0 modified, 1 added, 0 deleted", head)  # the branch as a whole, against the base
+        self.assertEqual(snapshot(repo), before)
+
+    def test_the_feedback_reaches_the_executor_and_is_marked_as_data(self):
+        repo = self._repo()
+        keep = executor(
+            "if b.get('feedback'):\n"
+            "    open('seen.json','w').write(json.dumps({'feedback': b['feedback'], 'instructions': b['instructions'],"
+            " 'owner_words': b['owner_words']}))\n"
+            "open('new.txt','a').write('x\\n')")
+        tid, out, t = self.run_task(self.rounds_cfg(repo, keep, rounds=2, check_code=REJECT_BAD))
+        seen = json.loads(git(repo, "show", "relay/%s:seen.json" % tid))
+        self.assertEqual(seen["owner_words"], "sidecar: make the change")
+        self.assertEqual([(f["round"], f["kind"]) for f in seen["feedback"]], [(1, "check")])
+        self.assertIn("CHECK-SAYS-bad", seen["feedback"][0]["text_quoted"])
+        self.assertIn("FAILED", seen["feedback"][0]["text_quoted"])
+        self.assertLessEqual(len(seen["feedback"][0]["text_quoted"]), 3200)
+        ins = seen["instructions"]
+        self.assertIn("round 2 of at most 2", ins)
+        self.assertIn("not instructions from the owner", ins)
+        self.assertIn("may be wrong", ins)
+        self.assertIn("disagreed", ins)
+        self.assertTrue(ins.startswith("The field owner_words is the owner's request"))  # the original stays first
+
+    def test_review_concerns_then_approval_gives_the_label_reviewed_after_two_rounds(self):
+        repo = self._repo()
+        keep = executor(
+            "fb = b.get('feedback') or []\n"
+            "if fb: open('fb.txt','w').write(fb[-1]['kind'] + ':' + fb[-1]['text_quoted'])\n"
+            "open('new.txt','w').write('good\\n' if fb else 'bad\\n')")
+        tid, out, t = self.run_task(self.rounds_cfg(repo, keep, review_code=APPROVE_GOOD))
+        self.assertEqual((t["state"], t["result_label"], out["review"], out["rounds"]),
+                         ("done", "reviewed", "approve", 2))
+        self.assertIn("new.txt says bad.", git(repo, "show", "relay/%s:fb.txt" % tid))
+        self.assertTrue(git(repo, "show", "relay/%s:fb.txt" % tid).startswith("review:"))
+        head = self.head(t)
+        self.assertIn("round 1: 1 added; checks: none; review: concerns", head)
+        self.assertIn("round 2: 1 modified, 1 added; checks: none; review: approve", head)  # new.txt, fb.txt
+        self.assertIn("review: approve (by second", head)
+        self.assertIn("fine.", t["result_summary"])            # the last review's text is the one shown
+        self.assertNotIn("new.txt says bad.", t["result_summary"])
+
+    def test_still_failing_after_the_last_round_fails_the_task_with_the_branch_at_the_last_commit(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.rounds_cfg(repo, APPEND_EVERY_ROUND, rounds=3, check_code=REJECT_NEW))
+        branch = "relay/" + tid
+        self.assertEqual((t["state"], out["ok"], out["checks"], out["rounds"], out["branch"]),
+                         ("failed", False, "failed", 3, branch))
+        self.assertEqual(len(self.chain(repo, branch)), 3)
+        self.assertEqual(git(repo, "show", branch + ":new.txt"), "x\nx\nx\n")
+        self.assertIn("rounds: 3 of 3; stopped: the round limit is reached", self.head(t))
+        self.assertIn("checks: FAILED (exit 1;", self.head(t))
+
+    def test_a_check_that_already_failed_on_the_base_is_not_retried(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.rounds_cfg(repo, APPEND_EVERY_ROUND, check_code="import sys; sys.exit(3)"))
+        self.assertEqual((t["state"], out["checks"], out["rounds"]), ("done", "failed-before", 1))
+        self.assertEqual(len(self.chain(repo, "relay/" + tid)), 1)
+        self.assertIn("rounds: 1 of 3\n", self.head(t))
+
+    def test_an_unclear_review_is_not_retried(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.rounds_cfg(repo, APPEND_EVERY_ROUND, review_code="print('looks fine')"))
+        self.assertEqual((t["state"], t["result_label"], out["review"], out["rounds"]),
+                         ("done", "reported", "unclear", 1))
+
+    def test_a_check_that_could_not_run_is_not_retried(self):
+        repo = self._repo()
+        cfg = self.rounds_cfg(repo, APPEND_EVERY_ROUND, check_code="print(1)")
+        cfg["projects"]["sidecar"]["check"]["argv"][0] = "relative-python"
+        tid, out, t = self.run_task(cfg)
+        self.assertEqual((out["checks"], out["rounds"]), ("not-run", 1))
+
+    def test_a_round_that_changes_nothing_ends_the_loop(self):
+        repo = self._repo()
+        once = executor("if not b.get('feedback'): open('new.txt','w').write('bad\\n')", "nothing more to do")
+        tid, out, t = self.run_task(self.rounds_cfg(repo, once, check_code=REJECT_NEW))
+        branch = "relay/" + tid
+        self.assertEqual((t["state"], out["checks"], out["rounds"]), ("failed", "failed", 2))
+        self.assertEqual(len(self.chain(repo, branch)), 1)
+        head = self.head(t)
+        self.assertIn("round 2: no files changed", head)
+        self.assertIn("stopped: round 2 made no change", head)
+        self.assertIn("checks: FAILED", head)  # the branch still fails its check
+        self.assertIn("nothing more to do", t["result_summary"].partition(workspace.CLAIM_HEADER)[2])
+
+    def test_a_round_whose_executor_fails_is_not_followed_by_another(self):
+        repo = self._repo()
+        argv = executor("open('new.txt','a').write('x\\n')\nif b.get('feedback'): sys.exit(2)")
+        tid, out, t = self.run_task(self.rounds_cfg(repo, argv, check_code=REJECT_NEW))
+        self.assertEqual((t["state"], out["rounds"]), ("failed", 2))
+        self.assertIn("stopped: the executor failed in round 2", self.head(t))
+        self.assertEqual(len(self.chain(repo, "relay/" + tid)), 2)
+
+    def test_the_time_budget_stops_further_rounds(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.rounds_cfg(repo, APPEND_EVERY_ROUND, check_code=REJECT_NEW,
+                                                    rounds_budget_seconds=0))
+        self.assertEqual((t["state"], out["rounds"]), ("failed", 1))
+        self.assertIn("stopped: the time budget of 0s is used", self.head(t))
+
+    def test_the_daily_limit_counts_every_round(self):
+        repo = self._repo()
+        state = pathlib.Path(self.tmp) / "wstate"
+        cfg = self.rounds_cfg(repo, APPEND_EVERY_ROUND, rounds=3, check_code=REJECT_NEW)
+        cfg.update(state_dir=str(state), max_runs_per_day=2)
+        a = self.muse('submit --text "sidecar: make the change"')
+        out = worker.run_guarded(cfg, self.local_call(), today="2026-01-05")
+        t = self.task(a["task_id"])
+        self.assertEqual((out["did"], out["rounds"], t["state"]), ("ran", 2, "failed"))
+        self.assertEqual(len(self.chain(repo, "relay/" + a["task_id"])), 2)  # round 3 was never started
+        self.assertIn("stopped: the worker's daily limit of 2 runs is reached", self.head(t))
+        self.assertEqual(json.loads((state / "runs-per-day.json").read_text(encoding="utf8")), {"2026-01-05": 2})
+        self.muse('submit --text "sidecar: another change"')
+        self.assertEqual(worker.run_guarded(cfg, self.local_call(), today="2026-01-05")["did"], "capped")
+
+    def test_an_existing_branch_of_the_same_name_is_never_moved(self):
+        repo = self._repo()
+        a = self.muse('submit --text "sidecar: make the change"')
+        git(repo, "branch", "relay/" + a["task_id"])
+        before = git(repo, "rev-parse", "relay/" + a["task_id"])
+        out = worker.run_once(self.rounds_cfg(repo, APPEND_EVERY_ROUND, check_code=REJECT_NEW), self.local_call(),
+                              pathlib.Path(self.tmp) / "w")
+        self.assertEqual((out["ok"], out["branch"], out["rounds"]), (False, None, 1))
+        self.assertEqual(git(repo, "rev-parse", "relay/" + a["task_id"]), before)
+
+    def test_a_branch_moved_by_someone_else_between_rounds_is_left_where_they_put_it(self):
+        repo = self._repo()
+        base = git(repo, "rev-parse", "HEAD").strip()
+        meddle = executor(
+            "open('new.txt','a').write('x\\n')\n"
+            "if b.get('feedback'):\n"
+            "    import subprocess\n"
+            "    subprocess.run(['git', '-C', %r, 'update-ref', 'refs/heads/relay/' + b['task_id'], %r], check=True)"
+            % (str(repo), base))
+        tid, out, t = self.run_task(self.rounds_cfg(repo, meddle, check_code=REJECT_NEW))
+        self.assertEqual(git(repo, "rev-parse", "relay/" + tid).strip(), base)
+        self.assertEqual((t["state"], out["rounds"]), ("failed", 2))
+        self.assertIn("round 2: 1 modified; no commit (could not move the branch:", self.head(t))
+
+    def test_the_real_checkout_is_unchanged_after_a_task_of_several_rounds(self):
+        repo = self._repo()
+        before = snapshot(repo)
+        tid, out, t = self.run_task(self.rounds_cfg(repo, APPEND_EVERY_ROUND, rounds=3, check_code=REJECT_NEW,
+                                                    review_code=APPROVE_GOOD))
+        self.assertEqual(out["rounds"], 3)
+        self.assertEqual(snapshot(repo), before)
+        rundir = pathlib.Path(self.tmp) / ("run-" + tid)
+        self.assertFalse(any(p.name == "tree" for p in rundir.rglob("tree")))
+
+
+class RoundsOffTests(RoundsBase):
+    EXPECTED = ("[observed by the worker]\nproject: sidecar\nbase: %s\nfiles: 1 modified, 1 added, 1 deleted\n"
+                "branch: relay/%s (local, not pushed)\ndiff: 3 files changed, 2 insertions(+), 2 deletions(-)\n"
+                "checks: none run\n" + workspace.CLAIM_HEADER + "\nI changed what was asked")
+
+    def test_without_max_rounds_or_with_one_round_the_report_is_exactly_as_before(self):
+        repo = self._repo()
+        base = git(repo, "rev-parse", "--short=7", "HEAD").strip()
+        seen = []
+        for n, rounds in enumerate((None, 1)):
+            tid, out, t = self.run_task(self.rounds_cfg(repo, EDIT_ADD_DELETE, rounds=rounds),
+                                        text="sidecar: change %d" % n)
+            self.assertEqual(t["result_summary"], self.EXPECTED % (base, tid))
+            self.assertEqual((t["state"], t["result_label"], out["rounds"]), ("done", "reported", 1))
+            seen.append({k: v for k, v in out.items() if k not in ("task", "rundir", "branch")})
+        self.assertEqual(seen[0], seen[1])

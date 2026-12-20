@@ -3,8 +3,9 @@
 The copy holds the ordinary text files of one commit. After the executor stops, the worker compares the copy
 with what it wrote, file by file, and makes a commit in the real repository's object store without touching its
 working files, index, HEAD, current branch, config or hooks. The only lasting effect on the repository is new
-objects and one new branch, relay/<task id>, which this module only ever creates and never moves. Nothing from
-the repository is run: no tests, no build, no install, no hooks, no filters.
+objects and one new branch, relay/<task id>, which this module creates only if it does not exist and moves only
+from the commit it last put there, in a later round of the same task. Nothing from the repository is run: no
+tests, no build, no install, no hooks, no filters.
 """
 from __future__ import annotations
 
@@ -251,16 +252,10 @@ def scan_changes(tree: pathlib.Path, manifest: dict, max_file: int = MAX_FILE) -
     return {"changed": changed, "modified": modified, "added": added, "deleted": deleted, "refused": refused}
 
 
-def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, rundir: pathlib.Path,
-                message: str) -> dict:
-    """Writes the changes as one commit whose parent is base and creates branch pointing at it.
-
-    Uses a temporary index inside rundir that starts from base, so every committed item left out of the copy
-    is carried over unchanged. Only plumbing commands are used, with hooks, fsmonitor and signing switched off
-    and no content filters; the branch is created only if it does not exist yet. Returns {"commit", "shortstat"}.
-    """
-    env = dict(_git_env(), GIT_INDEX_FILE=str(rundir / "relay-index"))
-    _git(repo, ["read-tree", base], env)
+def _commit(repo: str, parent: str, changes: dict, files: dict, rundir: pathlib.Path, message: str, env: dict) -> str:
+    """Writes the changes as one commit whose parent is parent, through a temporary index inside rundir that
+    starts from parent's tree, so every committed item left out of the copy is carried over unchanged."""
+    _git(repo, ["read-tree", parent], env)
     cacheinfo = []
     for path in sorted(changes["changed"]):
         sha = _git(repo, ["hash-object", "-w", "--no-filters", "--stdin"], env, changes["changed"][path])
@@ -271,12 +266,51 @@ def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, r
     if cacheinfo:
         _git(repo, ["update-index", "--add"] + cacheinfo, env)
     tree = _git(repo, ["write-tree"], env).decode().strip()
-    commit = _git(repo, ["commit-tree", "--no-gpg-sign", tree, "-p", base], env, message.encode("utf8"))
-    commit = commit.decode().strip()
+    commit = _git(repo, ["commit-tree", "--no-gpg-sign", tree, "-p", parent], env, message.encode("utf8"))
+    return commit.decode().strip()
+
+
+def _shortstat(repo: str, base: str, commit: str, env: dict) -> str:
+    return _git(repo, ["diff", "--shortstat", "--no-ext-diff", "--no-textconv", "--no-renames", base, commit],
+                env).decode().strip() or "no line changes"
+
+
+def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, rundir: pathlib.Path,
+                message: str) -> dict:
+    """Writes the changes as one commit whose parent is base and creates branch pointing at it.
+
+    Uses a temporary index inside rundir that starts from base, so every committed item left out of the copy
+    is carried over unchanged. Only plumbing commands are used, with hooks, fsmonitor and signing switched off
+    and no content filters; the branch is created only if it does not exist yet. Returns {"commit", "shortstat"}.
+    """
+    env = dict(_git_env(), GIT_INDEX_FILE=str(rundir / "relay-index"))
+    commit = _commit(repo, base, changes, files, rundir, message, env)
     _git(repo, ["update-ref", "-m", "relay: new branch", "refs/heads/" + branch, commit, ""], env)
-    stat_line = _git(repo, ["diff", "--shortstat", "--no-ext-diff", "--no-textconv", "--no-renames", base, commit],
-                     env).decode().strip()
-    return {"commit": commit, "shortstat": stat_line or "no line changes"}
+    return {"commit": commit, "shortstat": _shortstat(repo, base, commit, env)}
+
+
+def advance_branch(repo: str, base: str, parent: str, branch: str, changes: dict, files: dict,
+                   rundir: pathlib.Path, message: str, round_no: int) -> dict:
+    """A later round: writes the changes as one commit on top of parent (the previous round's commit) and moves
+    branch from parent to it, as one compare-and-swap. If the branch no longer points at parent (someone else
+    moved or deleted it), nothing is moved and RuntimeError is raised. The shortstat is against base, the commit
+    the task started from. Returns {"commit", "shortstat"}.
+    """
+    env = dict(_git_env(), GIT_INDEX_FILE=str(rundir / "relay-index"))
+    commit = _commit(repo, parent, changes, files, rundir, message, env)
+    _git(repo, ["update-ref", "-m", "relay: round %d" % round_no, "refs/heads/" + branch, commit, parent], env)
+    return {"commit": commit, "shortstat": _shortstat(repo, base, commit, env)}
+
+
+def changed_paths(repo: str, base: str, commit: str) -> dict:
+    """What differs between base and commit, path by path: {"modified", "added", "deleted"}."""
+    raw = _git(repo, ["diff", "--name-status", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, commit],
+               _git_env()).split(b"\0")
+    out = {"modified": [], "added": [], "deleted": []}
+    for status, path in zip(raw[0::2], raw[1::2]):
+        kind = {b"A": "added", b"D": "deleted"}.get(status[:1], "modified")
+        out[kind].append(path.decode("utf8", "surrogateescape"))
+    return out
 
 
 def confined_run(argv: list, env: dict, cwd: str, timeout: int, stdin: bytes = None) -> dict:
@@ -391,6 +425,9 @@ def observed_block(facts: dict) -> str:
         touchy = [p for p in ch["modified"] + ch["added"] + ch["deleted"] if ATTENTION.search(p)]
         if touchy:
             lines.append("look closely: %s" % _listing(touchy))
+    if facts.get("rounds"):
+        lines.append("rounds: %s" % facts["rounds"])
+        lines.extend(facts.get("round_lines") or [])
     lines.append("checks: %s" % facts.get("checks", "none run"))
     if facts.get("review"):
         lines.append("review: %s" % facts["review"])

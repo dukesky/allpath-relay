@@ -87,6 +87,17 @@ edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not t
 6. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
    second look such as CI or git settings, the check's result and the review's verdict), then the reviewer's
    reasons under their own heading, then the executor's own account, which nothing has checked.
+7. With `"max_rounds"` over 1 in the executor's config (default 1), a change that breaks the check (it passes on
+   the base commit) or draws `concerns` goes back to the executor: a fresh copy of the commit it made, the same
+   brief, and a `feedback` list quoting the tail of the check's output and the reviewer's text as data, which
+   the reviewer may have got wrong. Its next change becomes one more commit on top, then steps 4 and 5 run again,
+   still compared with the original base. Nothing else triggers a round: not a check that already failed on the
+   base, a check or review that did not run or was unclear, no change, refused or over-limit changes, or a failed
+   executor. `relay/<task id>` is created in round 1 and only ever moved from the commit this task put there
+   (`update-ref` compare-and-swap); if anyone else moved it, the round fails and the branch is left alone. The
+   loop also stops at `rounds_budget_seconds` (default `timeout_seconds` × `max_rounds`) and, for a scheduled
+   worker, at the daily limit, where every round counts as one run. The report adds `rounds: N of M`, a line per
+   round and why it stopped; the check, the review, the label and the task's state describe the newest commit.
 
 ## Run it
 
