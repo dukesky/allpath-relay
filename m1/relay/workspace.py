@@ -341,6 +341,127 @@ def diff_text(repo: str, base: str, commit: str) -> str:
                 _git_env()).decode("utf8", "replace")
 
 
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Names that usually hold a secret: a check's output goes back to the executor and into the report.
+_SECRET_NAME = re.compile(r"(^|_)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?|AUTH)(_|$)", re.I)
+_RESERVED_ENV = {"HOME", "TMPDIR"}
+# Cache folders tools keep inside an install folder; left out of a dependency overlay so a fresh one is made in
+# the copy (an existing one would be linked read-only and the tool would fail writing to it).
+CHECK_MAX_FILE = 50_000_000  # the most a check spec's max_file_bytes may raise the per-file limit of its copy
+DEP_CACHES = {".cache", ".vite", ".vite-temp", ".vitest", ".turbo", ".parcel-cache", ".eslintcache"}
+
+
+def check_spec_problem(spec: dict, repo: str = None):
+    """Why a check spec cannot be run as given, or None. The spec is
+    {"argv": [absolute program, ...], "cwd": "sub/folder", "timeout_seconds": n, "tool_dirs": [absolute folder],
+     "deps": {"path/in/copy": "/absolute/existing/folder"}, "env": {"NAME": "plain string"},
+     "max_file_bytes": n (default: the executor copy's limit; files over it are left out of the check's copy)}.
+    Each deps folder appears in the copy at its path, its entries readable and executable but not writable
+    (see _link_deps).
+    """
+    argv = spec.get("argv")
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv) \
+            or not os.path.isabs(argv[0]):
+        return "the check needs an absolute program path"
+    try:
+        if int(spec.get("timeout_seconds", 300)) <= 0:
+            return "timeout_seconds must be positive"
+    except (TypeError, ValueError):
+        return "timeout_seconds must be a number"
+    try:
+        if not 0 < int(spec.get("max_file_bytes", MAX_FILE)) <= CHECK_MAX_FILE:
+            return "max_file_bytes must be between 1 and %d" % CHECK_MAX_FILE
+    except (TypeError, ValueError):
+        return "max_file_bytes must be a number"
+    tools = spec.get("tool_dirs") or []
+    if not isinstance(tools, list) or not all(isinstance(t, str) and os.path.isabs(t) for t in tools):
+        return "tool_dirs must be a list of absolute paths"
+    for t in tools:
+        if not os.path.exists(t) or confine.too_broad(t):
+            return "tool folder missing or too broad: %s" % t
+    deps = spec.get("deps") or {}
+    if not isinstance(deps, dict):
+        return "deps must map a path in the copy to a folder"
+    home_repo = os.path.realpath(repo) if repo else None
+    rels = []
+    for rel, target in deps.items():
+        if not isinstance(rel, str) or not isinstance(target, str):
+            return "deps must map a path in the copy to a folder"
+        parts = pathlib.PurePosixPath(rel).parts
+        if not parts or rel.startswith("/") or ".." in parts or "." in rel.split("/") \
+                or any(x.lower() == ".git" for x in parts) or "\\" in rel or _bad_name(rel):
+            return "a dependency's path in the copy must be relative, without '..' or .git: %r" % rel
+        real = os.path.realpath(target)
+        if not os.path.isabs(target) or not os.path.isdir(real):
+            return "a dependency folder must be an absolute path to an existing folder: %s" % target
+        if confine.too_broad(real):
+            return "a dependency folder is too broad to allow: %s" % target
+        if ".git" in real.lower().split("/") or os.path.lexists(os.path.join(real, ".git")) or (home_repo and (
+                home_repo == real or home_repo.startswith(real.rstrip("/") + "/"))):
+            return "a dependency folder may not be a checkout or hold the project: %s" % target
+        rels.append("/".join(parts))
+    for a in rels:
+        if any(b != a and b.startswith(a + "/") for b in rels):
+            return "dependency paths in the copy may not be nested: %s" % a
+    env = spec.get("env") or {}
+    if not isinstance(env, dict):
+        return "env must map names to plain strings"
+    for k, v in env.items():
+        if not isinstance(k, str) or not _ENV_NAME.fullmatch(k) or not isinstance(v, str) or "\0" in v:
+            return "env must map names to plain strings"
+        if k in _RESERVED_ENV:
+            return "env may not set %s (it points into the private temp folder)" % k
+        if _SECRET_NAME.search(k):
+            return "env may not carry a secret (%s): the check's output is shown to the executor" % k
+    return None
+
+
+def _link_deps(copy: pathlib.Path, deps: dict, repo: str) -> list:
+    """Makes each dependency folder appear in the copy, and returns the real folders to grant read and execute.
+
+    The path in the copy becomes a real folder holding one link per entry of the dependency folder (one level
+    deeper for @scope folders), so a tool can still write its caches there (Vite writes into node_modules)
+    while the installed files themselves stay read-only; cache folders already there (DEP_CACHES) are left
+    out. A link in the dependency folder that points into the
+    project's own checkout (a workspace package: node_modules/@org/pkg -> ../../packages/pkg) is pointed at the
+    same path in the copy instead, so the commit's version is tested; links pointing anywhere else are kept as
+    they are, and the sandbox refuses them unless that place is granted too.
+    """
+    real_deps = {rel: os.path.realpath(t) for rel, t in deps.items()}
+    granted = sorted(set(real_deps.values()))
+    home = os.path.realpath(repo)
+
+    def under(path: str, root: str) -> bool:
+        return path == root or path.startswith(root.rstrip("/") + "/")
+
+    def target(src: str) -> str:
+        if not os.path.islink(src):
+            return src
+        t = os.path.realpath(src)
+        if under(t, home) and not any(under(t, g) for g in granted):
+            return str(copy.joinpath(*pathlib.PurePath(os.path.relpath(t, home)).parts))
+        return src
+
+    def overlay(place: pathlib.Path, real: str, depth: int):
+        place.mkdir()
+        for name in sorted(os.listdir(real)):
+            if name in DEP_CACHES:
+                continue
+            src = os.path.join(real, name)
+            if depth == 0 and name.startswith("@") and os.path.isdir(src) and not os.path.islink(src):
+                overlay(place / name, src, 1)
+            else:
+                os.symlink(target(src), str(place / name))
+
+    for rel, real in sorted(real_deps.items()):
+        place = copy.joinpath(*pathlib.PurePosixPath(rel).parts)
+        if os.path.lexists(str(place)):
+            raise FileExistsError("the commit already has %s" % rel)
+        place.parent.mkdir(parents=True, exist_ok=True)
+        overlay(place, real, 0)
+    return granted
+
+
 def _run_check(repo: str, rev: str, spec: dict, rundir: pathlib.Path, name: str, max_file: int) -> dict:
     """One confined run of the check in a clean copy of rev. Output goes to <rundir>/<name>-output.txt."""
     copy, tmp = rundir / name, rundir / (name + "-tmp")
@@ -351,36 +472,46 @@ def _run_check(repo: str, rev: str, spec: dict, rundir: pathlib.Path, name: str,
         cwd = copy.joinpath(*sub.parts)
         if sub.is_absolute() or ".." in sub.parts or not cwd.is_dir():
             return {"ran": False, "why": "the check's folder is not inside the project"}
+        try:
+            deps = _link_deps(copy, spec.get("deps") or {}, repo)
+        except FileExistsError:
+            return {"ran": False, "why": "a dependency path is already in the commit"}
         argv = [str(a) for a in spec["argv"]]
         tmp.mkdir(parents=True, exist_ok=True)
         tools = spec.get("tool_dirs") or confine.python_tool_dirs(argv[0])
         timeout = int(spec.get("timeout_seconds", 300))
-        argv, env = confine.wrap(argv, copy, tool_dirs=tools, network=False, tmp=str(tmp))
+        argv, env = confine.wrap(argv, copy, tool_dirs=tools, network=False, tmp=str(tmp), read_exec=deps,
+                                 env=dict(spec.get("env") or {}))
         res = confined_run(argv, env, str(cwd), timeout)
         (rundir / (name + "-output.txt")).write_bytes(res["out"][-200_000:])
         return {"ran": True, "exit": res["exit"], "timed_out": res["timed_out"], "timeout": timeout,
                 "seconds": res["seconds"]}
-    except (confine.ConfinementUnavailable, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+    except (confine.ConfinementUnavailable, OSError, ValueError, KeyError, IndexError,
+            subprocess.SubprocessError) as exc:
         return {"ran": False, "why": "confinement is not available on this machine"
                 if isinstance(exc, confine.ConfinementUnavailable) else "the check could not be started (%s)"
                 % exc.__class__.__name__}
     finally:
-        shutil.rmtree(str(copy), ignore_errors=True)
+        shutil.rmtree(str(copy), ignore_errors=True)  # removes the links, never what they point to
         shutil.rmtree(str(tmp), ignore_errors=True)
 
 
-def run_confined_checks(repo: str, base: str, commit: str, spec, rundir: pathlib.Path, max_file: int = MAX_FILE) -> dict:
+def run_confined_checks(repo: str, base: str, commit: str, spec, rundir: pathlib.Path,
+                        max_file: int = MAX_FILE) -> dict:
     """Runs the project's check command against the new commit: in a clean copy of that commit (not the
     executor's copy), inside the sandbox of relay.confine, with no network and nothing readable or writable
-    outside the copy. Never runs unconfined. If it fails, the same check is run on the base commit, to tell a
-    failure the change caused from one that was already there.
+    outside the copy except the spec's tool folders and dependency folders (read and execute only). Never runs
+    unconfined. If it fails, the same check is run on the base commit, to tell a failure the change caused from
+    one that was already there.
 
     Returns {"state": "none" | "not-run" | "passed" | "failed" | "failed-before", "line": text for the report}.
     """
     if not spec:
         return {"state": "none", "line": "none run"}
-    if not isinstance(spec, dict) or not spec.get("argv") or not os.path.isabs(str(spec["argv"][0])):
-        return {"state": "not-run", "line": "not run (the check needs an absolute program path)"}
+    problem = check_spec_problem(spec, repo) if isinstance(spec, dict) else "the check must be an object"
+    if problem:
+        return {"state": "not-run", "line": "not run (%s)" % problem}
+    max_file = int(spec.get("max_file_bytes", max_file))
     new = _run_check(repo, commit, spec, rundir, "check", max_file)
     if not new["ran"]:
         return {"state": "not-run", "line": "not run (%s)" % new["why"]}
