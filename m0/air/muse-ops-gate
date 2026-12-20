@@ -61,7 +61,7 @@ DAILY = QUICK + [
 READS = {"log-read": OPS + "/muse-log.md", "requests-read": OPS + "/requests.md"}
 APPENDS = {"log-append": OPS + "/muse-log.md", "request-append": OPS + "/requests.md"}
 FETCH_VERBS = ("captions", "audio")
-RELAY_VERBS = {"muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
+RELAY_VERBS = {"muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
                "worker": ("worker-next", "worker-report", "note")}
 VERBS = ["quick-check", "daily-check"] + sorted(READS) + sorted(APPENDS) + list(FETCH_VERBS) + list(RELAY_VERBS["muse"])
 

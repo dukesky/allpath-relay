@@ -18,7 +18,7 @@ import sys
 from . import engine
 
 ALLOWED = {
-    "muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
+    "muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
     "worker": ("worker-next", "worker-report", "note"),
 }
 MAX_LINE = 6000
@@ -40,6 +40,7 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--external-id")
         s.add_argument("--kind")
         sub.add_parser("digest", add_help=False)
+        sub.add_parser("projects", add_help=False)
         s = sub.add_parser("status", add_help=False)
         s.add_argument("task_id")
         sub.add_parser("inbox", add_help=False)
@@ -105,6 +106,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = engine.submit(ctx, principal, args.text, args.project, args.external_id, args.kind)
         elif args.cmd == "digest":
             res = engine.digest(ctx, principal)
+        elif args.cmd == "projects":
+            res = engine.projects(ctx, principal)
         elif args.cmd == "status":
             res = engine.status(ctx, principal, args.task_id)
         elif args.cmd == "inbox":

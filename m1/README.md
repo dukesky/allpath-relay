@@ -124,7 +124,7 @@ cd m1 && python3 -m unittest discover -s tests      # 231 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 231 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 241 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
@@ -132,7 +132,8 @@ cd m1 && python3 -m unittest discover -s tests      # 231 tests
 | Work the owner starts himself | Done: `deploy/claude-session-hook.py`, registered as a `SessionEnd` hook in the worker machine's user settings, sends `note` (project, session id, no text by default) when a session ends inside a configured project; the digest lists them under `elsewhere` |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker as an executor | For research: inside the sandbox (`confine` and `output_file` on a read-only executor), port 443 only, with its web search; the brief on standard input, the answer read from a file. Research answers are not cross-reviewed |
-| ChatGPT chats | Cannot be started by any program. Research goes to Codex on the same subscription instead; a hand-off card is still possible |
+| ChatGPT chats | Cannot be started or read by any program. Research goes to Codex on the same subscription instead. A project may live in ChatGPT (`home: chatgpt`): it is routable, its questions are answered from relay's memory alone, its changes become a `chatgpt` hand-off, and `excluded_executors` keeps it from the write executor. The project list on the control host was copied once from the owner's ChatGPT sidebar; nothing keeps it in sync |
+| Listing projects | `projects` (assistant and owner): the visible projects with title, aliases and home |
 | Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change or the answer and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
 | Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |

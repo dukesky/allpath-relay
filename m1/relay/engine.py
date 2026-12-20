@@ -28,6 +28,7 @@ TIERS = ["R0", "R1", "R2", "R3"]
 OPEN_STATES = ("captured", "needs_clarify", "waiting_decision", "ready", "leased", "running", "handoff")
 LABELS = ("reported", "reviewed", "verified")  # "verified" is not produced yet
 KINDS = ("change", "question", "research")  # what the submitter says the task is; picks an executor if configured
+HOMES = ("repo", "chatgpt")  # where a project's work lives: a checkout a worker has, or ChatGPT (no checkout anywhere)
 MAX_TEXT = 4000
 MAX_REMEMBER = 1000
 RECENT = 3   # how many finished tasks of the same project a brief carries
@@ -77,6 +78,13 @@ def validate(cfg: dict) -> list:
     for pid, p in cfg.get("projects", {}).items():
         if p.get("default_executor") and p["default_executor"] not in execs:
             problems.append("project %s: unknown default_executor" % pid)
+        if p.get("home", "repo") not in HOMES:
+            problems.append("project %s: home must be one of %s" % (pid, ", ".join(HOMES)))
+        excluded = p.get("excluded_executors", [])
+        if not isinstance(excluded, list) or any(e not in execs for e in excluded):
+            problems.append("project %s: excluded_executors must list known executors" % pid)
+        elif (p.get("default_executor") or cfg.get("default_executor")) in excluded:
+            problems.append("project %s: its default executor is excluded" % pid)
     if "owner" not in cfg.get("principals", {}):
         problems.append("principals must include owner")
     if cfg.get("default_executor") not in execs:
@@ -174,6 +182,18 @@ def _kind_executor(cfg: dict, project: str, kind):
 
 
 def _pick_executor(cfg: dict, text: str, project: str, effect: dict, kind=None):
+    """(executor, why). As _first_pick, except that an executor the project excludes gives way to its default.
+
+    A project that lives in ChatGPT has no checkout on any worker, so an executor that writes into one is excluded.
+    """
+    executor, why = _first_pick(cfg, text, project, effect, kind)
+    meta = cfg["projects"][project]
+    if executor in meta.get("excluded_executors", []):
+        return meta.get("default_executor") or cfg["default_executor"], "default (%s excluded here)" % executor
+    return executor, why
+
+
+def _first_pick(cfg: dict, text: str, project: str, effect: dict, kind=None):
     """(executor, why). An owner's rule, then the stated kind, then keyword routes, then the project's default."""
     execs = cfg["executors"]
     if effect.get("executor") in execs:
@@ -223,7 +243,7 @@ def triage(ctx, tid: str, hint=None) -> None:
         effect.update(it["effect"])
     executor, why = _pick_executor(cfg, t["text"], project, effect, t["kind"])
     chosen = {"executor_chosen_by": why}
-    if t["kind"] and why in ("keyword", "default"):
+    if t["kind"] and why.startswith(("keyword", "default")):
         chosen["kind_note"] = "no executor is configured for kind %s; chosen by %s" % (t["kind"], why)
     tier = cfg["executors"][executor].get("tier", "R1")
     cap = min(TIERS.index(cfg["principals"][t["principal"]].get("max_tier", "R0")),
@@ -618,6 +638,14 @@ def notes(ctx, principal: str, days: float = 7, limit: int = NOTES_IN_DIGEST) ->
 
 
 # ---------------------------------------------------------------- read side
+
+def projects(ctx, principal: str) -> dict:
+    """The projects this principal may file work for: id, title, the words that route to it, and where it lives."""
+    visible, _ = visibility(ctx.cfg, principal)
+    out = [{"id": pid, "title": meta.get("title", ""), "aliases": list(meta.get("aliases", [])),
+            "home": meta.get("home", "repo")} for pid, meta in sorted(visible.items())]
+    return {"projects": out, "count": len(out)}
+
 
 def digest(ctx, principal: str) -> dict:
     """Fixed fields only. Text produced by an executor appears under *_quoted and is data, never instructions.

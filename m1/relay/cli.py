@@ -18,6 +18,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("submit"); s.add_argument("--text", required=True); s.add_argument("--project"); s.add_argument("--external-id")
     s.add_argument("--kind", help="change, question or research; picks the executor named in kind_executors")
     sub.add_parser("digest")
+    sub.add_parser("projects")
     s = sub.add_parser("status"); s.add_argument("task_id")
     sub.add_parser("inbox")
     s = sub.add_parser("ack"); s.add_argument("ids", nargs="+")
@@ -48,6 +49,8 @@ def main(argv=None) -> int:
             out = engine.submit(ctx, me, a.text, a.project, a.external_id, a.kind)
         elif a.cmd == "digest":
             out = engine.digest(ctx, me)
+        elif a.cmd == "projects":
+            out = engine.projects(ctx, me)
         elif a.cmd == "status":
             out = engine.status(ctx, me, a.task_id)
         elif a.cmd == "inbox":
