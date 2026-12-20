@@ -3,6 +3,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import urllib.error
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from relay import engine, memory, notify  # noqa: E402
+from relay import confine, engine, memory, notify  # noqa: E402
 
 TOKEN = "123456789:FAKEtokenFAKEtokenFAKEtoken_-xyz"
 OWNER = 5550001
@@ -166,7 +167,7 @@ class Pairing(Base):
         self.n.inbound(0)
         self.assertEqual(self.n.paired(), {"chat_id": OWNER, "user_id": OWNER})
         self.assertEqual(len(self.tg.sent), 1)
-        self.assertIn("paired", self.tg.sent[0]["text"].lower())
+        self.assertIn("配对成功", self.tg.sent[0]["text"])
         self.tg.push_text("/start " + code, chat=STRANGER)
         self.n.inbound(0)
         self.assertEqual(self.n.paired()["chat_id"], OWNER)
@@ -324,7 +325,7 @@ class Handoff(Base):
         self.pair()
         self.n.outbound()
         self.n.outbound()
-        cards = [s for s in self.tg.sent if "Hand-off" in s["text"]]
+        cards = [s for s in self.tg.sent if "交接" in s["text"]]
         self.assertEqual(len(cards), 1)
         self.assertIn("research kv cache eviction papers", cards[0]["text"])
         self.assertEqual([m["kind"] for m in self.owner_inbox()], ["handoff"])
@@ -350,10 +351,13 @@ class Restricted(Base):
             self.assertNotIn(secret, sent)
         self.assertIn(t["task_id"], sent)
         self.assertIn(mid, sent)
-        decision = [s for s in self.tg.sent if "Decision" in s["text"]][0]
+        decision = [s for s in self.tg.sent if "需要你决定" in s["text"]][0]
         self.assertIn("reply_markup", decision)  # approving needs no text, only the ids
         card = [s for s in self.tg.sent if mid in s["text"]][0]
         self.assertNotIn("reply_markup", card)  # confirming something unseen is not offered
+
+
+ZH = {"approve": "批准", "reject": "拒绝"}
 
 
 class Decisions(Base):
@@ -365,14 +369,16 @@ class Decisions(Base):
         self.card = [s for s in self.tg.sent if "reply_markup" in s][0]
 
     def press(self, label, chat=OWNER, user=None, data=None):
-        b = [b for b in buttons(self.card) if b["text"].lower() == label][0]
+        b = [b for b in buttons(self.card) if b["text"] == ZH.get(label, label)][0]
         self.tg.push_press(self.card, data or b["callback_data"], chat=chat, user=user)
         self.n.inbound(0)
         return b
 
     def test_question_becomes_buttons(self):
-        labels = [b["text"].lower() for b in buttons(self.card)]
-        self.assertEqual(labels, ["approve", "reject"])
+        labels = [b["text"] for b in buttons(self.card)]
+        self.assertEqual(labels, ["批准", "拒绝"])
+        self.assertIn("要让 publish 在 sidecar 上开始吗？原因：级别 R2 超过了不经你同意就能开始的上限（R1）。",
+                      self.card["text"])
         for b in buttons(self.card):
             self.assertLessEqual(len(b["callback_data"].encode()), 64)
         self.assertIn("publish", self.card["text"])
@@ -384,7 +390,7 @@ class Decisions(Base):
         self.assertEqual(self.state(self.tid), "ready")
         self.assertEqual(len(self.tg.answered), 1)
         self.assertEqual(len(self.tg.edited), 1)
-        self.assertIn("approve", self.tg.edited[0]["text"])
+        self.assertIn("已回答 批准", self.tg.edited[0]["text"])
         self.assertEqual(self.tg.edited[0]["message_id"], self.card["message_id"])
         self.assertNotIn("reply_markup", self.tg.edited[0])
 
@@ -400,7 +406,7 @@ class Decisions(Base):
         self.assertEqual(self.tg.edited, [])
 
     def test_tampered_signature_does_nothing(self):
-        b = [b for b in buttons(self.card) if b["text"] == "approve"][0]
+        b = [b for b in buttons(self.card) if b["text"] == "批准"][0]
         kind, arg, qid, mac = b["callback_data"].split("|")
         flipped = ("A" if mac[0] != "A" else "B") + mac[1:]
         self.press("approve", data="|".join([kind, arg, qid, flipped]))
@@ -447,19 +453,19 @@ class Memory(Base):
         self.pair()
         self.n.outbound()
         self.n.outbound()
-        cards = {s["text"].split()[2]: s for s in self.tg.sent}
+        cards = {re.search(r"\bp-[0-9a-f]+", s["text"]).group(0): s for s in self.tg.sent}
         self.assertEqual(sorted(cards), sorted([a, b]))
         self.assertIn("relayed:muse", cards[a]["text"])
         self.assertIn("prefer short reports *bold*", cards[a]["text"])
-        conf = [x for x in buttons(cards[a]) if x["text"] == "Confirm"][0]
+        conf = [x for x in buttons(cards[a]) if x["text"] == "确认"][0]
         self.tg.push_press(cards[a], conf["callback_data"])
-        ret = [x for x in buttons(cards[b]) if x["text"] == "Retire"][0]
+        ret = [x for x in buttons(cards[b]) if x["text"] == "作废"][0]
         self.tg.push_press(cards[b], ret["callback_data"])
         self.n.inbound(0)
         status = lambda mid: self.ctx.conn.execute("SELECT status FROM mem_items WHERE id=?", (mid,)).fetchone()[0]
         self.assertEqual((status(a), status(b)), ("active", "retired"))
         # replay: confirming the retired one does nothing
-        conf_b = [x for x in buttons(cards[b]) if x["text"] == "Confirm"][0]
+        conf_b = [x for x in buttons(cards[b]) if x["text"] == "确认"][0]
         self.tg.push_press(cards[b], conf_b["callback_data"])
         self.n.inbound(0)
         self.assertEqual(status(b), "retired")
@@ -481,8 +487,9 @@ class Commands(Base):
         status, missing, digest = [s["text"] for s in self.tg.sent]
         self.assertIn(tid, status)
         self.assertIn("I did the thing.", status)
-        self.assertIn("no such task", missing)
-        self.assertIn("Waiting on you: 1", digest)
+        self.assertIn("没有这个任务", missing)
+        self.assertIn("等你处理：1", digest)
+        self.assertIn("要让 publish 在 sidecar 上开始吗", digest)
         self.assertIn(tid, digest)
 
     def test_pause_resume_help(self):
@@ -496,8 +503,8 @@ class Commands(Base):
         self.n.inbound(0)
         self.assertFalse(engine.digest(self.ctx, "owner")["paused"])
         texts = [s["text"] for s in self.tg.sent]
-        self.assertIn("assistant", texts[2])
-        self.assertIn("assistant", texts[3])
+        self.assertIn("Muse", texts[2])
+        self.assertIn("Muse", texts[3])
         self.assertEqual(self.ctx.conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0], 0)
 
     def test_bad_update_does_not_stop_the_loop(self):
@@ -582,7 +589,7 @@ class Token(Base):
         self.assertEqual(os.stat(os.path.join(self.conf["state_dir"], "pair.json")).st_mode & 0o777, 0o600)
 
 
-@unittest.skipUnless(sys.platform == "darwin" and os.path.exists("/usr/bin/sandbox-exec"), "macOS sandbox only")
+@unittest.skipUnless(confine.can_apply(), "needs the macOS sandbox, and not to be inside one already")
 class Profile(unittest.TestCase):
     """The notifier's sandbox profile: data folder writable, token file not, nothing else readable, no loopback."""
 

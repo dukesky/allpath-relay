@@ -90,12 +90,41 @@ MAX_BUTTONS = 40
 MAX_BODY = 4 * 1024 * 1024
 TOKEN_SHAPE = re.compile(r"[0-9]{3,20}:[A-Za-z0-9_-]{20,100}")
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,40}$")
-HELP = ("relay's bot. It sends results, decisions and memory proposals, and takes your answers from its buttons.\n"
-        "/digest  what is waiting, done and open\n"
-        "/status <task id>  one task\n"
-        "/pause  stop relay starting new work;  /resume  start again\n"
-        "/help  this text\n"
-        "It does not take new tasks: file them through the assistant as before.")
+HELP = ("这是 relay 的机器人：推送任务结果、需要你决定的事和记忆提议，你点按钮回答。\n"
+        "/digest  总览：等你处理的、已完成的、未完成的\n"
+        "/status <任务号>  查一个任务\n"
+        "/pause  让 relay 暂停开始新任务；/resume  恢复\n"
+        "/help  显示这段说明\n"
+        "这里不接新任务：新任务照旧通过 Muse 提交。")
+STATES = {"done": "已完成", "failed": "失败", "ready": "排队中", "leased": "执行中", "running": "执行中",
+          "waiting_decision": "等你决定", "needs_clarify": "等你选项目", "handed_off": "已交接",
+          "cancelled": "已取消", "rejected": "已拒绝", "submitted": "已提交"}
+OPTIONS = {"approve": "批准", "reject": "拒绝"}
+MEMORY_TYPES = {"preference": "偏好", "rule": "规则", "fact": "事实", "decision": "决定", "lesson": "经验",
+                "routing": "路由"}
+
+
+def zh_state(state) -> str:
+    s = clean(state, 40)
+    return "%s（%s）" % (STATES[s], s) if s in STATES else s
+
+
+def zh_type(t) -> str:
+    t = clean(t, 40)
+    return MEMORY_TYPES.get(t, t)
+
+
+def zh_question(text) -> str:
+    """relay's own decision question, in Chinese when it has the usual shape; otherwise as written."""
+    t = clean(text, 400)
+    m = re.match(r"^Start (\S+) on (\S+)\? Reason asked: (.*)\.$", t)
+    if not m:
+        return t
+    reasons = [re.sub(r"^tier (\S+) is above what may start without you \((\S+)\)$",
+                      r"级别 \1 超过了不经你同意就能开始的上限（\2）", r)
+               .replace("a rule of yours says to ask first", "你的一条规则要求先问你")
+               for r in m.group(3).split("; ")]
+    return "要让 %s 在 %s 上开始吗？原因：%s。" % (m.group(1), m.group(2), "；".join(reasons))
 
 
 class NotifyError(Exception):
@@ -211,7 +240,7 @@ def clean(text, limit=None) -> str:
 
 
 def quoted(text, limit) -> str:
-    body = clean(text, limit).strip() or "(empty)"
+    body = clean(text, limit).strip() or "（空）"
     return "\n".join("> " + line for line in body.splitlines())
 
 
@@ -220,10 +249,10 @@ def _cut(text) -> str:
 
 
 KEEP_IN_INBOX = ("handoff",)  # announced once, left for the command line, where the whole card can be read
-RESTRICTED = "Restricted project: its text is not sent to Telegram."
-LABELS = {"reported": "reported: the executor's own claim; nothing has checked it",
-          "reviewed": "reviewed: a second agent read the change and raised no concerns (an opinion, not a test)",
-          "verified": "verified"}
+RESTRICTED = "受限项目：内容不发到 Telegram。"
+LABELS = {"reported": "reported（仅执行者自述，没有人核查）",
+          "reviewed": "reviewed（另一个 agent 复核后没有异议；这是意见，不是测试）",
+          "verified": "verified（已验证）"}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -314,7 +343,7 @@ class Notifier:
         raise ApiError(code, desc)
 
     def send(self, chat_id, text: str, buttons=None):
-        params = {"chat_id": chat_id, "text": _cut(text) or "(empty)", "link_preview_options": {"is_disabled": True}}
+        params = {"chat_id": chat_id, "text": _cut(text) or "（空）", "link_preview_options": {"is_disabled": True}}
         if buttons:
             params["reply_markup"] = {"inline_keyboard": buttons}
         return self.api("sendMessage", params)
@@ -355,7 +384,7 @@ class Notifier:
         self.state["announced"] = []
         self._save()
         self.log("paired with a new chat")
-        self.send(chat["id"], "Paired. relay will send results, decisions and memory proposals here.\n\n" + HELP)
+        self.send(chat["id"], "配对成功。relay 会把任务结果、需要你决定的事和记忆提议发到这里。\n\n" + HELP)
 
     def _ignore(self, why: str) -> None:
         self.state["ignored"] = self.state.get("ignored", 0) + 1
@@ -471,18 +500,18 @@ class Notifier:
         return self.ctx.conn.execute("SELECT * FROM tasks WHERE id=?", (tid,)).fetchone() if tid else None
 
     def _render_unknown(self, m: dict) -> str:
-        return "relay message of kind %s for task %s. Details: relay inbox on the command line." % (
+        return "relay 消息（类型 %s，任务 %s）。详情请在命令行运行 relay inbox。" % (
             clean(m.get("kind"), 40), clean(m.get("task_id"), 40))
 
     def render(self, m: dict, chat):
         kind = m.get("kind")
         if kind == "result":
-            return self.render_task(m["task_id"], RESULT_CHARS, "Result"), None
+            return self.render_task(m["task_id"], RESULT_CHARS, "结果"), None
         if kind == "question":
             return self.render_question(m, chat)
         if kind == "restricted_attempt":
-            return ("A request was NOT filed: it names a project its sender may not see.\n"
-                    "Sent by: %s\nTask: %s (state unfiled)" % (clean(m.get("submitted_by"), 40),
+            return ("有一个请求没有被提交：它点名的项目，发送者无权查看。\n"
+                    "发送者：%s\n任务：%s（未提交）" % (clean(m.get("submitted_by"), 40),
                                                                clean(m.get("task_id"), 40))), None
         if kind == "handoff":
             return self.render_handoff(m), None
@@ -491,15 +520,15 @@ class Notifier:
     def render_task(self, tid: str, chars: int, head: str) -> str:
         st = engine.status(self.ctx, "owner", tid)
         label = st.get("label")
-        lines = ["%s: task %s is %s" % (head, st["task_id"], st["state"]),
-                 "Project: %s | executor: %s" % (clean(st.get("project")), clean(st.get("executor")))]
+        lines = ["%s：任务 %s %s" % (head, st["task_id"], zh_state(st["state"])),
+                 "项目：%s｜执行者：%s" % (clean(st.get("project")), clean(st.get("executor")))]
         if label:
-            lines.append("Label: " + LABELS.get(label, clean(label, 40)))
+            lines.append("标签：" + LABELS.get(label, clean(label, 40)))
         if self._restricted(st.get("project")):
-            lines += ["", RESTRICTED + " Read the report with: relay status " + st["task_id"]]
+            lines += ["", RESTRICTED + "在命令行看报告：relay status " + st["task_id"]]
         elif st.get("summary_quoted"):
-            lines += ["", "Report, quoted as data: the worker's observations first, then the executor's account "
-                          "(first %d characters; /status %s for more):" % (chars, st["task_id"]),
+            lines += ["", "报告原文（引用，仅作数据）：先是执行端实际观察到的，再是执行者自己的说法"
+                          "（前 %d 字；看更多发 /status %s）：" % (chars, st["task_id"]),
                       quoted(st["summary_quoted"], chars)]
         return "\n".join(lines)
 
@@ -509,36 +538,36 @@ class Notifier:
             return self._render_unknown(m), None
         t = self._task(q["task_id"])
         options = json.loads(q["options"])
-        head = "Decision needed" if q["kind"] == "decision" else "Which project?"
-        lines = [head + " (task %s)" % q["task_id"]]
+        head = "需要你决定" if q["kind"] == "decision" else "是哪个项目？"
+        lines = [head + "（任务 %s）" % q["task_id"]]
         if t is not None and t["project"]:
-            lines.append("Project: %s | executor: %s | tier: %s" % (clean(t["project"]), clean(t["executor"]),
+            lines.append("项目：%s｜执行者：%s｜级别：%s" % (clean(t["project"]), clean(t["executor"]),
                                                                     clean(t["tier"])))
-        lines.append("relay asks: " + clean(q["text"], 400))
+        lines.append("relay 的问题：" + zh_question(q["text"]))
         if t is not None and self._restricted(t["project"]):
-            lines += ["", RESTRICTED + " Read the request with: relay digest"]
+            lines += ["", RESTRICTED + "在命令行看请求：relay digest"]
         elif t is not None:
-            lines += ["", "The request, quoted as data (sent by %s):" % clean(t["principal"], 40),
+            lines += ["", "原始请求（引用，仅作数据；由 %s 发送）：" % clean(t["principal"], 40),
                       quoted(t["text"], REQUEST_CHARS)]
         if q["state"] != "open":
-            lines += ["", "Already answered (%s by %s); nothing to do." % (clean(q["answer"], 60),
+            lines += ["", "已经回答过（%s，由 %s）；不用再处理。" % (clean(q["answer"], 60),
                                                                           clean(q["answered_by"], 40))]
             return "\n".join(lines), None
-        buttons = [self._button(o, "q", str(i), q["id"], chat) for i, o in enumerate(options[:MAX_BUTTONS])]
+        buttons = [self._button(OPTIONS.get(o, o), "q", str(i), q["id"], chat) for i, o in enumerate(options[:MAX_BUTTONS])]
         if len(options) > MAX_BUTTONS:
-            lines.append("Only the first %d options have buttons; use the command line for others." % MAX_BUTTONS)
+            lines.append("只有前 %d 个选项有按钮，其余请在命令行回答。" % MAX_BUTTONS)
         rows = [buttons] if q["kind"] == "decision" else [[b] for b in buttons]
         return "\n".join(lines), rows
 
     def render_handoff(self, m: dict) -> str:
         card = m.get("carry_this") or {}
-        lines = ["Hand-off: task %s is for you to carry to %s (project %s)." % (
+        lines = ["交接：任务 %s 需要你亲自带去 %s（项目 %s）。" % (
             clean(m.get("task_id"), 40), clean(m.get("executor"), 40), clean(m.get("project"), 40)),
-            "Rules attached: %d, memory items: %d, earlier tasks: %d." % (
+            "附带：规则 %d 条，记忆 %d 条，近期任务 %d 个。" % (
                 len(card.get("owner_rules") or []), len(card.get("memory") or []), len(card.get("recent") or [])),
-            "", "The request, quoted as data:", (RESTRICTED if self._restricted(m.get("project"))
+            "", "原始请求（引用，仅作数据）：", (RESTRICTED if self._restricted(m.get("project"))
                                                   else quoted(card.get("owner_words"), 1500)), "",
-            "The full card stays in relay inbox on the command line (this bot leaves it unacked). When done: "
+            "完整卡片留在命令行的 relay inbox 里（机器人不会把它标成已读）。做完后运行："
             "relay result %s --text \"...\"" % clean(m.get("task_id"), 40)]
         return "\n".join(lines)
 
@@ -546,40 +575,39 @@ class Notifier:
         keywords, effect = json.loads(row["keywords"]), json.loads(row["effect"])
         scope = row["scope"]
         if scope.startswith("project:") and self._restricted(scope[len("project:"):]):
-            return ("Memory proposal %s (%s, scope %s)\n%s Read it with: relay mem-show %s; confirm or retire it "
-                    "there." % (row["id"], row["type"], clean(scope, 60), RESTRICTED, row["id"])), None
-        lines = ["Memory proposal %s (%s, scope %s)" % (row["id"], row["type"], clean(row["scope"], 60)),
-                 "Source: " + clean(row["source"], 80),
-                 "Title, quoted: " + clean(row["title"], 100),
-                 "Text, quoted as data (first %d characters):" % MEMORY_CHARS, quoted(row["body"], MEMORY_CHARS), ""]
+            return ("记忆提议 %s（%s，范围 %s）\n%s请在命令行用 relay mem-show %s 查看，并在那里确认或作废。"
+                    % (row["id"], zh_type(row["type"]), clean(scope, 60), RESTRICTED, row["id"])), None
+        lines = ["记忆提议 %s（%s，范围 %s）" % (row["id"], zh_type(row["type"]), clean(row["scope"], 60)),
+                 "来源：" + clean(row["source"], 80),
+                 "标题（引用）：" + clean(row["title"], 100),
+                 "正文（引用，仅作数据；前 %d 字）：" % MEMORY_CHARS, quoted(row["body"], MEMORY_CHARS), ""]
         if keywords or effect:
-            lines.append("Keywords: %s | effect: %s" % (clean(", ".join(keywords), 200),
+            lines.append("关键词：%s｜作用：%s" % (clean(", ".join(keywords), 200),
                                                          clean(json.dumps(effect, ensure_ascii=False), 200)))
-            lines.append("Confirm makes it active exactly like this.")
+            lines.append("点“确认”后按上面这样生效。")
         else:
-            lines.append("Confirm makes it active as written, with no keywords and no effect: it goes into every "
-                         "brief in its scope and changes no routing. To set keywords or an effect, use mem-confirm "
-                         "on the command line instead.")
-        buttons = [[self._button("Confirm", "m", "c", row["id"], chat), self._button("Retire", "m", "r", row["id"],
+            lines.append("点“确认”后按原文生效，不带关键词和作用：它会进入该范围内每个任务的简报，不改变派单。"
+                         "要设关键词或作用，请改在命令行用 mem-confirm。")
+        buttons = [[self._button("确认", "m", "c", row["id"], chat), self._button("作废", "m", "r", row["id"],
                                                                                      chat)]]
         return "\n".join(lines), buttons
 
     def render_digest(self) -> str:
         d = engine.digest(self.ctx, "owner")
-        lines = ["Digest" + (" - relay is PAUSED (/resume)" if d["paused"] else "")]
+        lines = ["总览" + ("：relay 已暂停（/resume 恢复）" if d["paused"] else "")]
         w = d["waiting_on_you"]
-        lines.append("Waiting on you: %d" % len(w))
-        lines += ["- %s %s: %s" % (x["task_id"], x["kind"], clean(x["question"], 120)) for x in w[:10]]
-        lines.append("Done in the last 7 days: %d" % len(d["done"]))
-        lines += ["- %s %s via %s, %s" % (x["task_id"], clean(x["project"]), clean(x["executor"]), x["label"])
+        lines.append("等你处理：%d" % len(w))
+        lines += ["- %s %s：%s" % (x["task_id"], x["kind"], zh_question(x["question"])[:160]) for x in w[:10]]
+        lines.append("近 7 天完成：%d" % len(d["done"]))
+        lines += ["- %s %s，由 %s，%s" % (x["task_id"], clean(x["project"]), clean(x["executor"]), x["label"])
                   for x in d["done"][:10]]
         nd = d["not_done"]
-        lines.append("Open or failed: %d" % len(nd))
-        lines += ["- %s %s: %s" % (x["task_id"], clean(x["project"]), x["state"]) for x in nd[:10]]
-        lines.append("Memory proposals waiting on you: %d" % d["memory_waiting_on_owner"])
-        lines.append("Work noted elsewhere (7 days): %d" % len(d["elsewhere"]))
-        lines.append("Labels: reported = the executor's own claim; reviewed = a second agent's opinion.")
-        lines.append("/status <task id> for one task.")
+        lines.append("未完成或失败：%d" % len(nd))
+        lines += ["- %s %s：%s" % (x["task_id"], clean(x["project"]), zh_state(x["state"])) for x in nd[:10]]
+        lines.append("等你确认的记忆提议：%d" % d["memory_waiting_on_owner"])
+        lines.append("在别处完成并记下的工作（7 天）：%d" % len(d["elsewhere"]))
+        lines.append("标签：reported = 仅执行者自述；reviewed = 另一个 agent 的复核意见。")
+        lines.append("查一个任务：/status <任务号>")
         return "\n".join(lines)
 
     # -------- inbound
@@ -633,15 +661,15 @@ class Notifier:
         elif cmd == "/status":
             tid = rest.strip()
             try:
-                reply = self.render_task(tid, STATUS_CHARS, "Status") if TASK_ID.match(tid) else "no such task"
+                reply = self.render_task(tid, STATUS_CHARS, "状态") if TASK_ID.match(tid) else "没有这个任务"
             except engine.Refused as exc:
-                reply = str(exc)
+                reply = {"no such task": "没有这个任务"}.get(str(exc), str(exc))
         elif cmd in ("/pause", "/resume"):
             engine.pause(self.ctx, "owner", cmd == "/pause")
-            reply = ("Paused: relay starts nothing new until /resume. Work already running is not stopped."
-                     if cmd == "/pause" else "Resumed: relay starts ready work again.")
+            reply = ("已暂停：发 /resume 之前 relay 不会开始新任务。已经在跑的任务不会被停下。"
+                     if cmd == "/pause" else "已恢复：relay 会继续开始排队中的任务。")
         else:
-            reply = "Not a command this bot knows. New tasks are filed through the assistant, not here.\n\n" + HELP
+            reply = "这个机器人不认识这条命令。新任务请通过 Muse 提交，不在这里。\n\n" + HELP
         self.send(chat, reply)
 
     def _on_callback(self, cq: dict) -> None:
@@ -655,7 +683,7 @@ class Notifier:
         parts = data.split("|")
         if len(parts) != 4 or not hmac.compare_digest(parts[3].encode(), self.mac(*parts[:3], chat).encode()):
             self.log("a button with a bad signature was pressed in the paired chat; nothing done")
-            self.api("answerCallbackQuery", {"callback_query_id": cq["id"], "text": "Not accepted."})
+            self.api("answerCallbackQuery", {"callback_query_id": cq["id"], "text": "未接受。"})
             return
         kind, arg, ident = parts[:3]
         try:
@@ -664,9 +692,9 @@ class Notifier:
             elif kind == "m" and arg in ("c", "r"):
                 outcome = self._set_memory(ident, "active" if arg == "c" else "retired")
             else:
-                outcome = "Nothing done: unknown button."
+                outcome = "未执行：不认识的按钮。"
         except (engine.Refused, KeyError, ValueError, IndexError, PermissionError) as exc:
-            outcome = "Nothing done: %s." % clean(str(exc), 150).rstrip(".")
+            outcome = "未执行：%s。" % clean(str(exc), 150).rstrip(".")
         self.log("button %s on %s: %s" % (kind, ident, outcome))
         self.api("answerCallbackQuery", {"callback_query_id": cq["id"], "text": outcome[:200]})
         original = msg.get("text") if isinstance(msg.get("text"), str) else ""
@@ -678,21 +706,21 @@ class Notifier:
     def _answer_question(self, qid: str, index: int) -> str:
         q = self.ctx.conn.execute("SELECT * FROM questions WHERE id=?", (qid,)).fetchone()
         if not q:
-            raise engine.Refused("no such question")
+            raise engine.Refused("没有这个问题")
         if q["state"] != "open":
-            raise engine.Refused("already answered (%s by %s)" % (q["answer"], q["answered_by"]))
+            raise engine.Refused("已经回答过了（%s，由 %s）" % (OPTIONS.get(q["answer"], q["answer"]), q["answered_by"]))
         value = json.loads(q["options"])[index]
         res = engine.answer(self.ctx, "owner", qid, value)
-        return "Done: answered %s. Task %s is now %s." % (value, res["task_id"], res["state"])
+        return "已完成：已回答 %s。任务 %s 现在%s。" % (OPTIONS.get(value, value), res["task_id"], zh_state(res["state"]))
 
     def _set_memory(self, mid: str, status: str) -> str:
         row = self.ctx.conn.execute("SELECT status FROM mem_items WHERE id=?", (mid,)).fetchone()
         if not row:
-            raise engine.Refused("no such memory item")
+            raise engine.Refused("没有这条记忆")
         if row["status"] != "proposed":
-            raise engine.Refused("the item is already %s" % row["status"])
+            raise engine.Refused("这一条已经是 %s 状态" % row["status"])
         memory.set_status(self.ctx.conn, self.ctx.vault, mid, status, "owner")
-        return "Done: %s is now %s." % (mid, status)
+        return "已完成：%s 现在是 %s。" % (mid, {"active": "生效（active）", "retired": "作废（retired）"}.get(status, status))
 
     # -------- the loop
 

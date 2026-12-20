@@ -137,7 +137,7 @@ cd m1 && python3 -m unittest discover -s tests      # 215 tests
 | Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
 | Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
-| The owner's own channel | `relay/notify.py`: a Telegram bot paired to one private chat, run on the control host inside `deploy/notify.sb` (port 443 and DNS only). Pushes results, decisions and memory proposals; buttons approve, reject, confirm or retire, each signed. Installed, waiting for the owner's bot token; never run against the real Telegram API |
+| The owner's own channel | `relay/notify.py`: a Telegram bot paired to one private chat, run on the control host inside `deploy/notify.sb` (port 443 and DNS only). Pushes results, decisions and memory proposals; buttons approve, reject, confirm or retire, each signed. Running on the control host since 2026-12-20, paired to the owner's chat; messages in Chinese. Verified from the phone: a result, a decision approved by button, a memory item confirmed by button |
 | Task kind | `submit --kind change|question|research` picks the executor through `kind_executors`; an owner's rule still wins, keyword routes are the fallback |
 | Usage guard beyond the daily count, cloud sessions | Not in this skeleton |
 
