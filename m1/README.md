@@ -115,7 +115,7 @@ cd m1 && python3 -m unittest discover -s tests      # 147 tests
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
 | Running or testing changed code | A project's `check` command runs against the new commit inside the macOS sandbox (`relay/confine.py`): clean copy, no network, nothing readable or writable outside it, never unconfined. Used for this repository only so far |
-| Work the owner starts himself | `note` from the worker's key and `deploy/claude-session-hook.py` exist; the hook is not registered anywhere yet |
+| Work the owner starts himself | Done: `deploy/claude-session-hook.py`, registered as a `SessionEnd` hook in the worker machine's user settings, sends `note` (project, session id, no text by default) when a session ends inside a configured project; the digest lists them under `elsewhere` |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker as an executor | Not wired in (only as the reviewer above) |
 | ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
