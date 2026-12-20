@@ -79,14 +79,19 @@ edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not t
 4. If the project has a `check` in the worker's config, it copies the new commit afresh and runs the check there
    inside the sandbox. A failure is compared with the same check on the base commit: only a failure the change
    caused fails the task, and the branch is kept either way.
-5. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
-   second look such as CI or git settings, and the check's result), then, under a separator, the executor's own
-   account, which nothing has checked.
+5. If the executor's config names a reviewer (`review_by`) and the check did not fail, a second agent reads the
+   change (`relay/review.py`): a clean read-only copy of the new commit, inside the sandbox, with the request,
+   the owner's rules, the worker's observations, the executor's account and the diff on standard input. It must
+   answer `VERDICT: approve` or `VERDICT: concerns` plus reasons. Approval raises the label to `reviewed`;
+   concerns or an unclear answer leave it at `reported`; neither fails the task or changes the branch.
+6. Its report starts with what it observed (branch, base, counts, diff size, anything refused, paths worth a
+   second look such as CI or git settings, the check's result and the review's verdict), then the reviewer's
+   reasons under their own heading, then the executor's own account, which nothing has checked.
 
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 122 tests
+cd m1 && python3 -m unittest discover -s tests      # 132 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -94,16 +99,17 @@ cd m1 && python3 -m unittest discover -s tests      # 122 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 122 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 132 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
 | Running or testing changed code | A project's `check` command runs against the new commit inside the macOS sandbox (`relay/confine.py`): clean copy, no network, nothing readable or writable outside it, never unconfined. Used for this repository only so far |
 | Work the owner starts himself | `note` from the worker's key and `deploy/claude-session-hook.py` exist; the hook is not registered anywhere yet |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
-| Starting Codex from the worker | Not wired in: its read-only sandbox can still read files outside the project |
+| Starting Codex from the worker as an executor | Not wired in (only as the reviewer above) |
 | ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
-| Result quality | Every result is labelled `reported`: the executor's own claim, unchecked. Review is the next layer |
+| Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
+| Starting Codex as the second reader | Done for write tasks: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
 | Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
 | Usage guard beyond the daily count, Telegram, cloud sessions | Not in this skeleton |

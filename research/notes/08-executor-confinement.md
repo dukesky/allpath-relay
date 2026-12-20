@@ -106,7 +106,7 @@ Claude 4 prompted runs (2 failed before any model call, 2 answered). All prompts
   be handed over without a prompt. With `--restricted` Claude has no shell, so only its own code uses this.
 - **Codex token refresh** writes `auth.json`; through a read-only link that write fails. Whether a refresh
   inside the sandbox can leave the stored refresh token stale was not tested [NV].
-- Codex reading its prompt from stdin (`-`) was not tested; prompts were passed as an argument [NV].
+- Codex reading its prompt from stdin (`-`) and writing its answer with `-o <file under the private temp folder>`: works under the wrapper [M, measured later the same day when the reviewer was wired in].
 - Readable but not secret: all of `/opt/homebrew/Cellar`, `/private/etc`, hardware and host name via sysctl,
   user and group names, the existence (stat) of the folders above allowed paths.
 - No CPU, memory, process-count or disk limits come from the profile; the caller's timeout is the only bound.
