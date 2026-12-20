@@ -34,6 +34,9 @@ A project may name a check:  "projects": {"sidecar": {"repo": "...", "check": {"
 task makes a branch, the worker runs it against the new commit in a clean copy, inside the macOS sandbox with no
 network and no access outside the copy (relay.confine), and never unconfined. A check that fails with the change
 but passes on the base commit fails the task; the branch is kept either way.
+A check may also name installed dependencies to show read-only inside the copy ("deps": {"node_modules":
+"/abs/checkout/node_modules"}), plain environment variables ("env"), and a larger per-file limit for its own copy
+("max_file_bytes"); see relay.workspace.check_spec_problem for what is refused.
 
 A write executor may allow further rounds:  "max_rounds": 3 (default 1: one round, as above), and optionally
 "rounds_budget_seconds" (default timeout_seconds x max_rounds). A further round starts only when the previous
