@@ -17,6 +17,11 @@ throwaway copy of that repository's last commit: tracked text files only (no lin
 large files). Files git ignores (.env, credentials, local databases) and uncommitted work are never in the copy.
 Otherwise "argv" runs in an empty folder.
 
+An executor with "mode": "write" (and "argv_in_tree") may change files in the copy. Afterwards the worker itself
+works out what changed and makes it the new local branch relay/<task id> on top of the copied commit, without
+touching the checkout's files, index, HEAD or current branch, and without running anything from the repository
+(see relay.workspace). Optional limits: "max_changed_files" (200), "max_changed_bytes" (5 MB), "max_file_bytes".
+
 Started by a scheduler (--scheduled), the worker also needs in worker.json:
   "state_dir": "/path/it/owns",     # holds the day's count, a lock, and the latest run folders
   "max_runs_per_day": 30,           # required: after this many tasks in a local day it leaves tasks waiting
@@ -37,7 +42,7 @@ import sys
 import tempfile
 import time
 
-from . import engine, runner
+from . import engine, runner, workspace
 
 
 def ssh_transport(prefix: list):
@@ -51,68 +56,8 @@ def ssh_transport(prefix: list):
     return call
 
 
-MEDIA = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "psd", "mp4", "mov", "webm", "mp3", "wav", "ogg", "zip",
-         "gz", "tar", "7z", "pdf", "ttf", "otf", "woff", "woff2", "bin", "pt", "onnx", "parquet", "npy", "npz"}
-MAX_FILE, MAX_TOTAL = 1_000_000, 300_000_000
-
-
-def export_tree(repo: str, dest: pathlib.Path, max_file: int = MAX_FILE, max_total: int = MAX_TOTAL) -> bool:
-    """Copies the last commit of repo into dest, reading git's object store directly (no checkout, no shell).
-
-    Only ordinary files are written: links and submodules are left out, and so are media, archives and files
-    over max_file bytes, which a text-reading agent cannot use and which can run to gigabytes. What was left
-    out is listed in RELAY_VIEW.txt at the top of the copy. Returns False if the copy cannot be made or the
-    remaining files exceed max_total bytes.
-    """
-    dest.mkdir(parents=True, exist_ok=True)
-    try:
-        ls = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-l", "-z", "HEAD"],
-                            capture_output=True, timeout=120)
-        if ls.returncode != 0:
-            return False
-        keep, skipped, total = [], [], 0
-        for entry in ls.stdout.split(b"\0"):
-            if not entry:
-                continue
-            meta, _, raw = entry.partition(b"\t")
-            mode, kind, sha, size = meta.split()
-            path = raw.decode("utf8", "surrogateescape")
-            parts = pathlib.PurePosixPath(path).parts
-            if path.startswith("/") or ".." in parts or not parts:
-                return False
-            ext = path.rsplit(".", 1)[-1].lower() if "." in parts[-1] else ""
-            if kind != b"blob" or mode not in (b"100644", b"100755") or ext in MEDIA or int(size) > max_file:
-                skipped.append(path)
-                continue
-            total += int(size)
-            if total > max_total:
-                return False
-            keep.append((sha, int(size), path))
-        cat = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        try:
-            for sha, size, path in keep:
-                cat.stdin.write(sha + b"\n")
-                cat.stdin.flush()
-                head = cat.stdout.readline().split()
-                if len(head) != 3 or head[1] != b"blob" or int(head[2]) != size:
-                    return False
-                data = cat.stdout.read(size)
-                cat.stdout.read(1)
-                out = dest.joinpath(*pathlib.PurePosixPath(path).parts)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_bytes(data)
-        finally:
-            cat.stdin.close()
-            cat.wait(timeout=60)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return False
-    if skipped:
-        note = ["This folder is a read-only copy of the project's last commit.",
-                "%d committed item(s) were left out of the copy (media, archives, links, files over %d bytes):"
-                % (len(skipped), max_file)] + sorted(skipped)[:200]
-        (dest / "RELAY_VIEW.txt").write_text("\n".join(note) + "\n", encoding="utf8", errors="replace")
-    return True
+MEDIA, MAX_FILE, MAX_TOTAL = workspace.MEDIA, workspace.MAX_FILE, workspace.MAX_TOTAL
+export_tree = workspace.export_tree  # kept here so existing callers keep working
 
 
 def run_once(cfg: dict, call, workdir=None, started=None) -> dict:
@@ -133,6 +78,8 @@ def run_once(cfg: dict, call, workdir=None, started=None) -> dict:
     rundir.mkdir(parents=True, exist_ok=True)
     (rundir / "brief.json").write_text(json.dumps(brief, ensure_ascii=False, indent=2), encoding="utf8")
     repo = (cfg.get("projects", {}).get(brief.get("project")) or {}).get("repo")
+    if ex.get("mode") == "write":
+        return run_write(cfg, call, brief, ex, rundir, repo)
     argv, cwd, view = list(ex["argv"]), None, "none"
     if repo and ex.get("argv_in_tree"):
         cwd = rundir / "tree"
@@ -157,6 +104,76 @@ def run_once(cfg: dict, call, workdir=None, started=None) -> dict:
     rep = call(args, summary)
     return {"did": "ran", "task": brief["task_id"], "ok": ok, "reported": bool(rep.get("ok")), "rundir": str(rundir),
             "view": view}
+
+
+def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo) -> dict:
+    """Write mode: the executor works in a copy of one commit; what it changed becomes the new local branch
+    relay/<task id> on top of that commit, made by the worker itself. The real checkout is never touched and
+    nothing from the repository is run. The report starts with what the worker saw, then the executor's claim.
+    """
+    tid = brief["task_id"]
+    out = {"did": "ran", "task": tid, "ok": False, "reported": False, "rundir": str(rundir), "view": "write",
+           "branch": None, "modified": 0, "added": 0, "deleted": 0, "refused": 0}
+    facts = {"project": brief.get("project"), "branch": None, "checks": "none run"}
+
+    def report(ok: bool, text: str, session_ref=None) -> dict:
+        args = ["worker-report", "--task", tid, "--lease", brief["lease_id"], "--status", "done" if ok else "failed"]
+        if session_ref:
+            args += ["--session", str(session_ref)]
+        workspace.record(rundir, facts)
+        out.update(ok=ok, reported=bool(call(args, text).get("ok")))
+        return out
+
+    if not repo:
+        return report(False, "this worker has no folder for the project")
+    if not ex.get("argv_in_tree"):
+        return report(False, "this executor has no command for working inside the project's files")
+    branch = workspace.branch_name(tid)
+    if not branch:
+        return report(False, "the task id cannot be used as a branch name")
+    max_file = int(ex.get("max_file_bytes", workspace.MAX_FILE))
+    tree, manifest = rundir / "tree", {}
+    base = workspace.resolve_base(repo)
+    if not base or not export_tree(repo, tree, max_file, rev=base, manifest=manifest):
+        shutil.rmtree(str(tree), ignore_errors=True)
+        return report(False, "worker could not prepare the project's files")
+    facts["base"] = base
+    saved = {k: os.environ.pop(k) for k in engine.SECRET_ENV if k in os.environ}
+    try:
+        runner.run(str(rundir), int(ex.get("timeout_seconds", 1800)), list(ex["argv_in_tree"]), tree)
+    finally:
+        os.environ.update(saved)
+    try:
+        changes = workspace.scan_changes(tree, manifest, max_file)
+    except OSError as exc:
+        changes, facts["problem"] = None, "could not read the executor's copy (%s)" % exc.__class__.__name__
+    finally:
+        shutil.rmtree(str(tree), ignore_errors=True)
+    ok, summary, session_ref = engine.read_run(str(rundir))
+    if changes is not None:
+        facts["changes"] = changes
+        out.update({k: len(changes[k]) for k in ("modified", "added", "deleted", "refused")})
+        count = len(changes["modified"]) + len(changes["added"]) + len(changes["deleted"])
+        size = sum(len(v) for v in changes["changed"].values())
+        max_files = int(ex.get("max_changed_files", workspace.MAX_CHANGED_FILES))
+        max_bytes = int(ex.get("max_changed_bytes", workspace.MAX_CHANGED_BYTES))
+        if count > max_files:
+            facts["problem"] = "%d files changed, over the limit of %d" % (count, max_files)
+        elif size > max_bytes:
+            facts["problem"] = "%d bytes changed, over the limit of %d" % (size, max_bytes)
+        elif count:
+            message = "relay task %s\n\nexecutor: %s; worker: %s; base: %s\nNot reviewed and not tested.\n" % (
+                tid, brief.get("executor"), cfg.get("name"), base)
+            try:
+                made = workspace.make_branch(repo, base, branch, changes, manifest["files"], rundir, message)
+                facts.update(branch=branch, commit=made["commit"], shortstat=made["shortstat"])
+                # A later step runs a confined check command against the new commit here; nothing runs today.
+                facts["checks"] = workspace.run_confined_checks(repo, made["commit"])
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+                facts["problem"] = "could not make the branch: %s" % exc
+    out["branch"] = facts["branch"]
+    text = "%s\n%s\n%s" % (workspace.observed_block(facts), workspace.CLAIM_HEADER, summary)
+    return report(ok and not facts.get("problem"), text, session_ref)
 
 
 def run_guarded(cfg: dict, call, today=None) -> dict:

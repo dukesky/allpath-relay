@@ -1,0 +1,318 @@
+"""The throwaway copy an executor works in, and, in write mode, turning what it changed into a new local branch.
+
+The copy holds the ordinary text files of one commit. After the executor stops, the worker compares the copy
+with what it wrote, file by file, and makes a commit in the real repository's object store without touching its
+working files, index, HEAD, current branch, config or hooks. The only lasting effect on the repository is new
+objects and one new branch, relay/<task id>, which this module only ever creates and never moves. Nothing from
+the repository is run: no tests, no build, no install, no hooks, no filters.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import pathlib
+import re
+import stat
+import subprocess
+
+MEDIA = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "psd", "mp4", "mov", "webm", "mp3", "wav", "ogg", "zip",
+         "gz", "tar", "7z", "pdf", "ttf", "otf", "woff", "woff2", "bin", "pt", "onnx", "parquet", "npy", "npz"}
+MAX_FILE, MAX_TOTAL = 1_000_000, 300_000_000
+MAX_CHANGED_FILES, MAX_CHANGED_BYTES = 200, 5_000_000
+VIEW_NOTE = "RELAY_VIEW.txt"
+IDENTITY = {"GIT_AUTHOR_NAME": "relay executor", "GIT_AUTHOR_EMAIL": "relay@invalid",
+            "GIT_COMMITTER_NAME": "relay executor", "GIT_COMMITTER_EMAIL": "relay@invalid"}
+# Settings that would otherwise let the repository's own config run a program during plumbing commands.
+SAFE_GIT = ["-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false",
+            "-c", "core.splitIndex=false", "-c", "index.threads=1"]
+OBSERVED_HEADER = "[observed by the worker]"
+CLAIM_HEADER = "---- the executor's own account (not checked) ----"
+# Changed paths a reviewer should look at twice: they change how git, CI or tooling behave, not just content.
+ATTENTION = re.compile(r"(^|/)(\.gitattributes|\.gitmodules|\.gitignore|\.pre-commit-config\.yaml)$|"
+                       r"^(\.github|\.husky|\.githooks|\.circleci)/")
+_BRANCH_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def export_tree(repo: str, dest: pathlib.Path, max_file: int = MAX_FILE, max_total: int = MAX_TOTAL,
+                rev: str = "HEAD", manifest=None) -> bool:
+    """Copies commit rev of repo into dest, reading git's object store directly (no checkout, no shell).
+
+    Only ordinary files are written: links and submodules are left out, and so are media, archives and files
+    over max_file bytes, which a text-reading agent cannot use and which can run to gigabytes. What was left
+    out is listed in RELAY_VIEW.txt at the top of the copy. Returns False if the copy cannot be made or the
+    remaining files exceed max_total bytes. When manifest is a dict it receives "files": path -> (mode, blob
+    sha, size) for every file written, and "left_out": the set of tracked paths that were not.
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    files, left_out = {}, set()
+    try:
+        ls = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "-l", "-z", rev],
+                            capture_output=True, timeout=120)
+        if ls.returncode != 0:
+            return False
+        keep, skipped, total = [], [], 0
+        for entry in ls.stdout.split(b"\0"):
+            if not entry:
+                continue
+            meta, _, raw = entry.partition(b"\t")
+            mode, kind, sha, size = meta.split()
+            path = raw.decode("utf8", "surrogateescape")
+            parts = pathlib.PurePosixPath(path).parts
+            if path.startswith("/") or ".." in parts or not parts:
+                return False
+            ext = path.rsplit(".", 1)[-1].lower() if "." in parts[-1] else ""
+            if kind != b"blob" or mode not in (b"100644", b"100755") or ext in MEDIA or int(size) > max_file:
+                skipped.append(path)
+                left_out.add(path)
+                continue
+            total += int(size)
+            if total > max_total:
+                return False
+            keep.append((sha, int(size), path))
+            files[path] = (mode.decode(), sha.decode(), int(size))
+        cat = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            for sha, size, path in keep:
+                cat.stdin.write(sha + b"\n")
+                cat.stdin.flush()
+                head = cat.stdout.readline().split()
+                if len(head) != 3 or head[1] != b"blob" or int(head[2]) != size:
+                    return False
+                data = cat.stdout.read(size)
+                cat.stdout.read(1)
+                out = dest.joinpath(*pathlib.PurePosixPath(path).parts)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(data)
+        finally:
+            cat.stdin.close()
+            cat.wait(timeout=60)
+            cat.stdout.close()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    if skipped:
+        note = ["This folder is a read-only copy of the project's last commit.",
+                "%d committed item(s) were left out of the copy (media, archives, links, files over %d bytes):"
+                % (len(skipped), max_file)] + sorted(skipped)[:200]
+        (dest / VIEW_NOTE).write_text("\n".join(note) + "\n", encoding="utf8", errors="replace")
+    if manifest is not None:
+        manifest["files"], manifest["left_out"] = files, left_out
+    return True
+
+
+def branch_name(task_id: str):
+    """relay/<task id>, or None if the id (which comes from the control host) is not plainly safe as a ref name."""
+    return "relay/" + task_id if isinstance(task_id, str) and _BRANCH_ID.fullmatch(task_id) else None
+
+
+def _git_env() -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(IDENTITY, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def _git(repo: str, args: list, env: dict, stdin: bytes = b"") -> bytes:
+    proc = subprocess.run(["git", "-C", repo] + SAFE_GIT + args, input=stdin, capture_output=True, env=env,
+                          timeout=120)
+    if proc.returncode != 0:
+        raise RuntimeError("git %s failed: %s" % (args[0], proc.stderr.decode("utf8", "replace").strip()[:300]))
+    return proc.stdout
+
+
+def resolve_base(repo: str):
+    """The commit sha HEAD points at now, or None."""
+    try:
+        out = _git(repo, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], _git_env()).decode().strip()
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+    return out if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", out) else None
+
+
+def _blob_sha(data: bytes, like: str) -> str:
+    algo = hashlib.sha256 if len(like) == 64 else hashlib.sha1
+    return algo(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def _bad_name(path: str):
+    if any(ord(c) < 32 or ord(c) == 127 for c in path):
+        return "control characters in the name"
+    try:
+        path.encode("utf8")
+    except UnicodeEncodeError:
+        return "the name is not valid UTF-8"
+    return None
+
+
+def _collides(path: str, left_out: set) -> bool:
+    if path in left_out:
+        return True
+    parts = path.split("/")
+    if any("/".join(parts[:i]) in left_out for i in range(1, len(parts))):
+        return True
+    return any(lo.startswith(path + "/") for lo in left_out)
+
+
+def scan_changes(tree: pathlib.Path, manifest: dict, max_file: int = MAX_FILE) -> dict:
+    """Compares the copy with what was written into it. Reads every file through directory handles that never
+    follow a link, so a file swapped for a link after the executor stopped is refused, not read through.
+
+    Returns {"changed": {path: bytes} (modified and added), "deleted": [paths], "modified": [...], "added": [...],
+    "refused": [(path, reason)]}. Content is read once here; the commit is made from these bytes.
+    """
+    files, left_out = manifest["files"], manifest["left_out"]
+    changed, modified, added, refused, seen, shielded = {}, [], [], [], set(), []
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+
+    def walk(dir_fd: int, prefix: str):
+        with os.scandir(dir_fd) as it:
+            entries = sorted(it, key=lambda e: e.name)
+        for e in entries:
+            rel = prefix + e.name
+            if not prefix and e.name == VIEW_NOTE:
+                seen.add(rel)
+                continue
+            if e.name.lower() == ".git":
+                refused.append((rel, "inside a .git folder"))
+                shielded.append(rel)
+                continue
+            bad = _bad_name(rel)
+            if bad:
+                refused.append((rel, bad))
+                shielded.append(rel)
+                continue
+            st = os.stat(e.name, dir_fd=dir_fd, follow_symlinks=False)
+            if stat.S_ISLNK(st.st_mode):
+                refused.append((rel, "symbolic link"))
+                shielded.append(rel)
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                try:
+                    sub = os.open(e.name, os.O_RDONLY | os.O_DIRECTORY | nofollow, dir_fd=dir_fd)
+                except OSError:
+                    refused.append((rel, "could not be read"))
+                    shielded.append(rel)
+                    continue
+                try:
+                    walk(sub, rel + "/")
+                finally:
+                    os.close(sub)
+                continue
+            seen.add(rel)
+            if not stat.S_ISREG(st.st_mode):
+                refused.append((rel, "not an ordinary file"))
+                continue
+            if rel not in files and _collides(rel, left_out):
+                refused.append((rel, "same path as a committed item left out of the copy"))
+                continue
+            try:
+                fd = os.open(e.name, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0), dir_fd=dir_fd)
+            except OSError:
+                refused.append((rel, "could not be read"))
+                continue
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    refused.append((rel, "not an ordinary file"))
+                    continue
+                chunks, size = [], 0
+                while size <= max_file:
+                    chunk = os.read(fd, 1 << 20)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+            finally:
+                os.close(fd)
+            if size > max_file:
+                refused.append((rel, "over %d bytes" % max_file))
+                continue
+            data = b"".join(chunks)
+            if rel in files:
+                _, sha, old_size = files[rel]
+                if len(data) != old_size or _blob_sha(data, sha) != sha:
+                    changed[rel] = data
+                    modified.append(rel)
+            else:
+                changed[rel] = data
+                added.append(rel)
+
+    root = os.open(str(tree), os.O_RDONLY | os.O_DIRECTORY | nofollow)
+    try:
+        walk(root, "")
+    finally:
+        os.close(root)
+    deleted = [p for p in sorted(files) if p not in seen and not any(p == s or p.startswith(s + "/") for s in shielded)]
+    return {"changed": changed, "modified": modified, "added": added, "deleted": deleted, "refused": refused}
+
+
+def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, rundir: pathlib.Path,
+                message: str) -> dict:
+    """Writes the changes as one commit whose parent is base and creates branch pointing at it.
+
+    Uses a temporary index inside rundir that starts from base, so every committed item left out of the copy
+    is carried over unchanged. Only plumbing commands are used, with hooks, fsmonitor and signing switched off
+    and no content filters; the branch is created only if it does not exist yet. Returns {"commit", "shortstat"}.
+    """
+    env = dict(_git_env(), GIT_INDEX_FILE=str(rundir / "relay-index"))
+    _git(repo, ["read-tree", base], env)
+    cacheinfo = []
+    for path in sorted(changes["changed"]):
+        sha = _git(repo, ["hash-object", "-w", "--no-filters", "--stdin"], env, changes["changed"][path])
+        mode = files[path][0] if path in files else "100644"
+        cacheinfo += ["--cacheinfo", "%s,%s,%s" % (mode, sha.decode().strip(), path)]
+    if changes["deleted"]:
+        _git(repo, ["update-index", "--force-remove", "--"] + list(changes["deleted"]), env)
+    if cacheinfo:
+        _git(repo, ["update-index", "--add"] + cacheinfo, env)
+    tree = _git(repo, ["write-tree"], env).decode().strip()
+    commit = _git(repo, ["commit-tree", "--no-gpg-sign", tree, "-p", base], env, message.encode("utf8"))
+    commit = commit.decode().strip()
+    _git(repo, ["update-ref", "-m", "relay: new branch", "refs/heads/" + branch, commit, ""], env)
+    stat_line = _git(repo, ["diff", "--shortstat", "--no-ext-diff", "--no-textconv", "--no-renames", base, commit],
+                     env).decode().strip()
+    return {"commit": commit, "shortstat": stat_line or "no line changes"}
+
+
+def run_confined_checks(repo: str, commit: str) -> str:
+    """The place for a later step: a check command run confined against the new commit. Nothing runs today."""
+    return "none run"
+
+
+def _listing(items: list, limit: int = 8) -> str:
+    shown = [(p if len(p) <= 80 else p[:77] + "...") for p in items[:limit]]
+    return ", ".join(shown) + (" and %d more" % (len(items) - limit) if len(items) > limit else "")
+
+
+def observed_block(facts: dict) -> str:
+    """The facts the worker itself saw, written first so they survive the control host's truncation."""
+    lines = [OBSERVED_HEADER, "project: %s" % facts.get("project")]
+    if facts.get("base"):
+        lines.append("base: %s" % facts["base"][:7])
+    ch = facts.get("changes")
+    if ch and not (ch["modified"] or ch["added"] or ch["deleted"]):
+        lines.append("files: no files changed")
+    elif ch:
+        lines.append("files: %d modified, %d added, %d deleted"
+                     % (len(ch["modified"]), len(ch["added"]), len(ch["deleted"])))
+    lines.append("branch: %s" % (facts["branch"] + " (local, not pushed)" if facts.get("branch") else "none"))
+    if facts.get("shortstat"):
+        lines.append("diff: %s" % facts["shortstat"])
+    if facts.get("problem"):
+        lines.append("no branch: %s" % facts["problem"])
+    if ch and ch["refused"]:
+        lines.append("refused (%d, not in any branch): %s" % (len(ch["refused"]), _listing(
+            ["%s (%s)" % (p, why) for p, why in ch["refused"]])))
+    if ch:
+        touchy = [p for p in ch["modified"] + ch["added"] + ch["deleted"] if ATTENTION.search(p)]
+        if touchy:
+            lines.append("look closely: %s" % _listing(touchy))
+    lines.append("checks: %s" % facts.get("checks", "none run"))
+    return "\n".join(lines)
+
+
+def record(rundir: pathlib.Path, facts: dict) -> None:
+    """Keeps the full lists in the run folder; the report only has room for the first few."""
+    ch = facts.get("changes") or {}
+    out = {k: v for k, v in facts.items() if k != "changes"}
+    out.update({k: ch.get(k, []) for k in ("modified", "added", "deleted", "refused")})
+    (rundir / "workspace.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf8")
