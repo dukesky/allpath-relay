@@ -17,6 +17,13 @@ throwaway copy of that repository's last commit: tracked text files only (no lin
 large files). Files git ignores (.env, credentials, local databases) and uncommitted work are never in the copy.
 Otherwise "argv" runs in an empty folder.
 
+A read-only executor may name a reviewer too:  "review_by": "<name in reviewers>" (see relay.review). When the
+executor exits ok with a non-empty answer, the reviewer reads the request, the owner's rules and the answer,
+confined and read-only, in a clean copy of the same commit the executor saw (an empty folder if the project has
+no "repo" here). Approve raises the label to "reviewed"; concerns or an unclear answer leave it "reported" and
+never fail the task. The report is the answer, then the review under its own heading, cut to fit the control
+host's limit with the answer shortened first. No further rounds for answers.
+
 An executor with "mode": "write" (and "argv_in_tree") may change files in the copy. Afterwards the worker itself
 works out what changed and makes it the new local branch relay/<task id> on top of the copied commit, without
 touching the checkout's files, index, HEAD or current branch, and without running anything from the repository
@@ -98,10 +105,12 @@ def run_once(cfg: dict, call, workdir=None, started=None, extra_round=None) -> d
     repo = (cfg.get("projects", {}).get(brief.get("project")) or {}).get("repo")
     if ex.get("mode") == "write":
         return run_write(cfg, call, brief, ex, rundir, repo, extra_round)
+    review_by = ex.get("review_by")
+    rev = workspace.resolve_base(repo) if repo and review_by else None  # the executor and reviewer see one commit
     argv, cwd, view = list(ex["argv"]), None, "none"
     if repo and ex.get("argv_in_tree"):
         cwd = rundir / "tree"
-        if not export_tree(repo, cwd):
+        if not export_tree(repo, cwd, rev=rev or "HEAD"):
             shutil.rmtree(str(cwd), ignore_errors=True)
             call(["worker-report", "--task", brief["task_id"], "--lease", brief["lease_id"], "--status", "failed"],
                  "worker could not prepare the project's files")
@@ -119,9 +128,32 @@ def run_once(cfg: dict, call, workdir=None, started=None, extra_round=None) -> d
             "--status", "done" if ok else "failed"]
     if session_ref:
         args += ["--session", str(session_ref)]
+    seen = None
+    if review_by and ok and summary.strip():  # only an answer is reviewed: not a failure, not silence
+        seen = review.run_answer((cfg.get("reviewers") or {}).get(review_by), str(review_by), repo, rev, brief,
+                                 summary, rundir)
+        if seen["state"] in engine.REVIEW_VERDICTS:
+            args += ["--reviewed-by", str(review_by), "--verdict", seen["state"]]
+        summary = answer_report(summary, str(review_by), seen)
     rep = call(args, summary)
     return {"did": "ran", "task": brief["task_id"], "ok": ok, "reported": bool(rep.get("ok")), "rundir": str(rundir),
-            "view": view}
+            "view": view, "review": seen["state"] if seen else "none"}
+
+
+ANSWER_CUT = " [answer cut here to fit; the reviewer read all of it]"
+
+
+def answer_report(answer: str, name: str, seen: dict) -> str:
+    """The answer first (it is what the owner asked for), then the review under its own heading. The whole stays
+    within what the control host keeps (engine.MAX_SUMMARY), so the verdict is never the part that is cut."""
+    tail = "\n%s\nreview: %s" % (workspace.REVIEW_HEADER % name, seen["line"])
+    if seen.get("text"):
+        tail += "\n" + seen["text"]
+    answer = answer.strip()
+    room = engine.MAX_SUMMARY - len(tail)
+    if len(answer) > room:
+        answer = answer[:max(0, room - len(ANSWER_CUT))].rstrip() + ANSWER_CUT
+    return answer + tail
 
 
 FEEDBACK_CHARS = 3000

@@ -23,6 +23,7 @@
     "chatgpt": {"type": "handoff", "tier": "R0"},
     "publish": {"type": "handoff", "tier": "R2"}
   },
+  "kind_executors": {"change": "claude", "question": "claude"},
   "routes": [
     {"when_any": ["调研", "查一下", "对比", "research", "survey", "literature"], "executor": "chatgpt"},
     {"when_any": ["second opinion", "交叉检查", "cross-check"], "executor": "codex"},

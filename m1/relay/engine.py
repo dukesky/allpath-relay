@@ -27,6 +27,7 @@ from .textindex import contains
 TIERS = ["R0", "R1", "R2", "R3"]
 OPEN_STATES = ("captured", "needs_clarify", "waiting_decision", "ready", "leased", "running", "handoff")
 LABELS = ("reported", "reviewed", "verified")  # "verified" is not produced yet
+KINDS = ("change", "question", "research")  # what the submitter says the task is; picks an executor if configured
 MAX_TEXT = 4000
 MAX_REMEMBER = 1000
 RECENT = 3   # how many finished tasks of the same project a brief carries
@@ -78,6 +79,19 @@ def validate(cfg: dict) -> list:
         problems.append("principals must include owner")
     if cfg.get("default_executor") not in execs:
         problems.append("default_executor must name an executor")
+    for where, holder in [("kind_executors", cfg)] + [("project %s: kind_executors" % pid, p)
+                                                      for pid, p in cfg.get("projects", {}).items()]:
+        mapping = holder.get("kind_executors")
+        if mapping is None:
+            continue
+        if not isinstance(mapping, dict):
+            problems.append("%s must be an object" % where)
+            continue
+        for kind, name in mapping.items():
+            if kind not in KINDS:
+                problems.append("%s: unknown kind %s" % (where, kind))
+            elif name not in execs:
+                problems.append("%s: %s names an unknown executor" % (where, kind))
     return problems
 
 
@@ -99,12 +113,14 @@ def _task(ctx, tid: str):
 
 def _public(row) -> dict:
     return {"task_id": row["id"], "state": row["state"], "project": row["project"], "executor": row["executor"],
-            "label": row["result_label"]}
+            "kind": row["kind"], "label": row["result_label"]}
 
 
 # ---------------------------------------------------------------- capture
 
-def submit(ctx, principal: str, text: str, project_hint=None, external_id=None) -> dict:
+def submit(ctx, principal: str, text: str, project_hint=None, external_id=None, kind=None) -> dict:
+    """kind: what the submitter says the task is (one of KINDS), or None. A repeat delivery of the same
+    external_id is the first task, whatever kind it carries."""
     if principal not in ctx.cfg["principals"]:
         raise Refused("unknown principal")
     text = (text or "").strip()
@@ -112,6 +128,9 @@ def submit(ctx, principal: str, text: str, project_hint=None, external_id=None) 
         raise Refused("empty text")
     if len(text) > MAX_TEXT:
         raise Refused("text longer than %d characters" % MAX_TEXT)
+    kind = (kind or "").strip().lower() or None
+    if kind is not None and kind not in KINDS:
+        raise Refused("kind must be one of: " + ", ".join(KINDS))
     conn = ctx.conn
     # The duplicate check, the daily cap and the insert share one write transaction: two deliveries of the same
     # external_id that race each other end as one task, and the later one is told which.
@@ -131,9 +150,10 @@ def submit(ctx, principal: str, text: str, project_hint=None, external_id=None) 
             raise Refused("daily submission limit reached; not filed")
     sid, tid, ts = store.new_id("s"), store.new_id("t"), store.now()
     conn.execute("INSERT INTO submissions VALUES (?,?,?,?,?,?)", (sid, principal, external_id, text, project_hint, ts))
-    conn.execute("INSERT INTO tasks(id, submission_id, principal, text, state, created_at, updated_at) "
-                 "VALUES (?,?,?,?,?,?,?)", (tid, sid, principal, text, "captured", ts, ts))
-    store.event(conn, tid, "captured", principal, submission=sid, chars=len(text))
+    conn.execute("INSERT INTO tasks(id, submission_id, principal, text, state, created_at, updated_at, kind) "
+                 "VALUES (?,?,?,?,?,?,?,?)", (tid, sid, principal, text, "captured", ts, ts, kind))
+    extra = {"task_kind": kind} if kind else {}
+    store.event(conn, tid, "captured", principal, submission=sid, chars=len(text), **extra)
     conn.execute("COMMIT")
     triage(ctx, tid, hint=project_hint)
     return dict(_public(_task(ctx, tid)), filed=True, duplicate=False)
@@ -141,10 +161,24 @@ def submit(ctx, principal: str, text: str, project_hint=None, external_id=None) 
 
 # ---------------------------------------------------------------- triage
 
-def _pick_executor(cfg: dict, text: str, project: str, effect: dict):
+def _kind_executor(cfg: dict, project: str, kind):
+    """The executor configured for a kind: the project's kind_executors, then the top-level one, else None."""
+    if not kind:
+        return None
+    for mapping in (cfg["projects"][project].get("kind_executors") or {}, cfg.get("kind_executors") or {}):
+        if mapping.get(kind) in cfg["executors"]:
+            return mapping[kind]
+    return None
+
+
+def _pick_executor(cfg: dict, text: str, project: str, effect: dict, kind=None):
+    """(executor, why). An owner's rule, then the stated kind, then keyword routes, then the project's default."""
     execs = cfg["executors"]
     if effect.get("executor") in execs:
         return effect["executor"], "rule"
+    by_kind = _kind_executor(cfg, project, kind)
+    if by_kind:
+        return by_kind, "kind"
     for r in cfg.get("routes", []):
         if r.get("executor") in execs and any(contains(text, w) for w in r.get("when_any", [])):
             return r["executor"], "keyword"
@@ -185,7 +219,10 @@ def triage(ctx, tid: str, hint=None) -> None:
     effect = {}
     for it in rules:
         effect.update(it["effect"])
-    executor, why = _pick_executor(cfg, t["text"], project, effect)
+    executor, why = _pick_executor(cfg, t["text"], project, effect, t["kind"])
+    chosen = {"executor_chosen_by": why}
+    if t["kind"] and why in ("keyword", "default"):
+        chosen["kind_note"] = "no executor is configured for kind %s; chosen by %s" % (t["kind"], why)
     tier = cfg["executors"][executor].get("tier", "R1")
     cap = min(TIERS.index(cfg["principals"][t["principal"]].get("max_tier", "R0")),
               TIERS.index(cfg["projects"][project].get("max_auto_tier", "R1")))
@@ -201,12 +238,12 @@ def triage(ctx, tid: str, hint=None) -> None:
         text = "Start %s on %s? Reason asked: %s." % (executor, project, "; ".join(reasons))
         conn.execute("INSERT INTO questions(id, task_id, kind, text, options, created_at) VALUES (?,?,?,?,?,?)",
                      (qid, tid, "decision", text, json.dumps(["approve", "reject"]), store.now()))
-        store.set_state(conn, tid, "waiting_decision", "relay", note={"executor_chosen_by": why}, **fields)
+        store.set_state(conn, tid, "waiting_decision", "relay", note=chosen, **fields)
         store.message(conn, "owner", tid, "question", question_id=qid, question_kind="decision", options=["approve", "reject"])
         if t["principal"] != "owner":
             store.message(conn, t["principal"], tid, "waiting_on_owner", question_id=qid)
         return
-    store.set_state(conn, tid, "ready", "relay", note={"executor_chosen_by": why}, **fields)
+    store.set_state(conn, tid, "ready", "relay", note=chosen, **fields)
 
 
 def answer(ctx, principal: str, qid: str, value: str) -> dict:
@@ -282,7 +319,7 @@ def brief(ctx, t) -> dict:
                "owner_words_quoted": e["text"][:500], "result_quoted": (e["result_summary"] or "")[:600]}
               for e in reversed(earlier)]
     return {
-        "task_id": t["id"], "project": t["project"], "executor": t["executor"], "tier": t["tier"],
+        "task_id": t["id"], "project": t["project"], "executor": t["executor"], "tier": t["tier"], "kind": t["kind"],
         "resume_session": sess["session_ref"] if sess else None,
         "owner_words": t["text"],
         "owner_rules": rules,
@@ -521,8 +558,8 @@ def digest(ctx, principal: str) -> dict:
     mine = [t for t in rows if principal == "owner" or t["principal"] == principal
             or (t["project"] in visible and t["state"] != "unfiled")]
     week = store.now() - 7 * 86400
-    done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "label": t["result_label"],
-             "summary_quoted": t["result_summary"]}
+    done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "kind": t["kind"],
+             "label": t["result_label"], "summary_quoted": t["result_summary"]}
             for t in mine if t["state"] == "done" and t["updated_at"] > week][:10]
     waiting = []
     for t in mine:
@@ -531,8 +568,8 @@ def digest(ctx, principal: str) -> dict:
             waiting.append({"task_id": t["id"], "question_id": q["id"], "kind": q["kind"], "question": q["text"],
                             "options": json.loads(q["options"]),
                             "answer": "here" if here else "owner must answer on the owner's own channel"})
-    not_done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "state": t["state"],
-                 "why_quoted": t["result_summary"] if t["state"] == "failed" else None}
+    not_done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "kind": t["kind"],
+                 "state": t["state"], "why_quoted": t["result_summary"] if t["state"] == "failed" else None}
                 for t in mine if t["state"] in OPEN_STATES + ("failed",) and t["updated_at"] > week][:20]
     scopes = ["global"] + ["project:" + p for p in visible]
     proposed = [dict(r) for r in conn.execute(
@@ -540,7 +577,7 @@ def digest(ctx, principal: str) -> dict:
         "ORDER BY scope, id" % ",".join("?" * len(scopes)), scopes)]
     out = {"for": principal, "done": done, "waiting_on_you": waiting, "not_done": not_done,
            "note": "label 'reported' means the executor says so and nothing has checked it; 'reviewed' means a second "
-                   "agent read the change and raised no concerns, which is an opinion, not a test",
+                   "agent read the change or the answer and raised no concerns, which is an opinion, not a test",
            "paused": store.flag(conn, "paused") == "1",
            "memory_waiting_on_owner": len(proposed),
            "elsewhere": notes(ctx, principal)}

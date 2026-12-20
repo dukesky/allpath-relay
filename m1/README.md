@@ -28,7 +28,7 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `relay/gate.py` | Forced-command entry for a restricted SSH key. Parses the request as arguments, never runs it. The principal comes from the key. Muse may `remember` (a proposal only), `submit`, `digest`, `status`, `inbox`, `ack`, `answer` (clarifications only). A worker may `worker-next`, `worker-report`. |
+| `relay/gate.py` | Forced-command entry for a restricted SSH key. Parses the request as arguments, never runs it. The principal comes from the key. Muse may `remember` (a proposal only), `submit` (optionally `--kind change|question|research`), `digest`, `status`, `inbox`, `ack`, `answer` (clarifications only). A worker may `worker-next`, `worker-report`. |
 | `relay/engine.py` | Capture, triage, dispatch, collect, digest. Calls no model and no network. |
 | `relay/route.py` | Deterministic project routing (rules settled in the M0 triage tests). |
 | `relay/memory.py` | Vault of Markdown items plus a search index rebuilt from the files. Only `active` items steer or are shown to an executor; steering items always start `proposed` and only the owner activates them. |
@@ -40,7 +40,11 @@ flowchart LR
 
 1. **Project**: an id or alias in the words; two projects named → ask; a project the submitter may not see → not
    filed, owner told.
-2. **Executor**: a confirmed rule of the owner's → keyword routes in the config → the project's default.
+2. **Executor**: a confirmed rule of the owner's → the kind the submitter stated (`submit --kind change|question|
+   research`), through `kind_executors` in the project's config, else the top-level one → keyword routes in the
+   config → the project's default. A kind with no executor configured falls back to the keyword routes and the
+   default, and the triage event says so (`kind_note`); an unknown kind is refused. The kind is stored on the task
+   (a ledger from before it gets the column added in place) and shown in `status` and the digest.
 3. **May it start?** If the executor's tier is above what this submitter and project allow, or a rule says
    "ask first", it waits for the owner. Muse cannot answer that question.
 4. **Session**: the last session id an executor reported for this project is handed to the next task for the
@@ -99,10 +103,20 @@ edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not t
    worker, at the daily limit, where every round counts as one run. The report adds `rounds: N of M`, a line per
    round and why it stopped; the check, the review, the label and the task's state describe the newest commit.
 
+## Second reader for answers
+
+A read-only executor may also have `"review_by"` in the worker's config. If it exits ok with a non-empty answer,
+the same reviewer runs, confined and read-only, in a clean copy of the commit the executor read (an empty folder
+if the worker has no folder for the project), with the request, the owner's rules and the answer quoted as data,
+and is asked to check the answer's claims against the files and say what it did not check. `approve` raises the
+label to `reviewed`; `concerns` or an unclear answer leave `reported`; neither fails the task, and there are no
+further rounds. The report is the answer, then the verdict and reasons under the review heading; when the whole
+would pass 2000 characters, the answer is cut (marked), never the verdict.
+
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 147 tests
+cd m1 && python3 -m unittest discover -s tests      # 169 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -110,7 +124,7 @@ cd m1 && python3 -m unittest discover -s tests      # 147 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 147 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 169 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
@@ -119,8 +133,8 @@ cd m1 && python3 -m unittest discover -s tests      # 147 tests
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker as an executor | Not wired in (only as the reviewer above) |
 | ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
-| Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
-| Starting Codex as the second reader | Done for write tasks: `relay/review.py`, confined and read-only. Not an executor |
+| Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change or the answer and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
+| Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
 | Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
 | Usage guard beyond the daily count, Telegram, cloud sessions | Not in this skeleton |

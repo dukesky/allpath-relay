@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   project TEXT, basis TEXT, executor TEXT, tier TEXT, state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, lease_id TEXT, lease_until REAL, session_ref TEXT,
   result_label TEXT, result_summary TEXT, rules_applied TEXT NOT NULL DEFAULT '[]',
-  created_at REAL NOT NULL, updated_at REAL NOT NULL);
+  created_at REAL NOT NULL, updated_at REAL NOT NULL, kind TEXT);
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, task_id TEXT, kind TEXT NOT NULL,
   actor TEXT NOT NULL, data TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -43,6 +43,10 @@ CREATE INDEX IF NOT EXISTS notes_by_time ON notes(updated_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, seg);
 """
 
+# Columns added after a ledger may already exist: CREATE TABLE IF NOT EXISTS leaves an old table as it is, so
+# connect() adds each missing one in place. Only nullable columns with no default, so old rows stay as they were.
+ADDED_COLUMNS = (("tasks", "kind", "TEXT"),)
+
 GENESIS = "0" * 64
 
 
@@ -52,7 +56,25 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
+    migrate(conn)
     return conn
+
+
+def migrate(conn) -> list:
+    """Adds the columns of ADDED_COLUMNS that a ledger made by an older version lacks. Safe to run on every start
+    and from two processes at once. Returns what it added."""
+    added = []
+    for table, column, decl in ADDED_COLUMNS:
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)}
+        if column in have:
+            continue
+        try:
+            conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))
+            added.append(table + "." + column)
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():  # another process added it first
+                raise
+    return added
 
 
 def new_id(prefix: str) -> str:

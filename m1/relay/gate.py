@@ -38,6 +38,7 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--text", required=True)
         s.add_argument("--project")
         s.add_argument("--external-id")
+        s.add_argument("--kind")
         sub.add_parser("digest", add_help=False)
         s = sub.add_parser("status", add_help=False)
         s.add_argument("task_id")
@@ -95,7 +96,7 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
         if auto:
             engine.tick(ctx)
         if args.cmd == "submit":
-            res = engine.submit(ctx, principal, args.text, args.project, args.external_id)
+            res = engine.submit(ctx, principal, args.text, args.project, args.external_id, args.kind)
         elif args.cmd == "digest":
             res = engine.digest(ctx, principal)
         elif args.cmd == "status":
