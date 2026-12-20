@@ -9,7 +9,7 @@ on a one-minute timer (20 a day at most). Memory is wired into briefs and routin
 sixteen items are active. An executor can change code: the result is a local branch `relay/<task id>` made by
 the worker (D38), and for this repository the worker then runs the test suite against it inside a sandbox (D39), and
 Codex reads the change as a second agent (D40); a broken check or review concerns send it back for another round
-(D41). 27 imported memory items wait for the owner's confirmation.
+(D41). The owner confirmed the 27 imported memory items; 43 are active.
 **Status:** first real round trip done; next is what the executor may touch, and the owner's project list
 (section 7); decisions D27–D36
 **Last updated:** 2026-12-19
