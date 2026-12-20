@@ -18,7 +18,7 @@ import sys
 from . import engine
 
 ALLOWED = {
-    "muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember"),
+    "muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
     "worker": ("worker-next", "worker-report", "note"),
 }
 MAX_LINE = 6000
@@ -48,6 +48,12 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s = sub.add_parser("answer", add_help=False)
         s.add_argument("question_id")
         s.add_argument("value")
+        s.add_argument("--owner-words")
+    if "mem-decide" in allowed:
+        s = sub.add_parser("mem-decide", add_help=False)
+        s.add_argument("memory_id")
+        s.add_argument("decision")
+        s.add_argument("--owner-words", required=True)
     if "remember" in allowed:
         s = sub.add_parser("remember", add_help=False)
         s.add_argument("--text", required=True)
@@ -106,7 +112,9 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
         elif args.cmd == "ack":
             res = {"acked": engine.ack(ctx, principal, args.ids)}
         elif args.cmd == "answer":
-            res = engine.answer(ctx, principal, args.question_id, args.value)
+            res = engine.answer(ctx, principal, args.question_id, args.value, args.owner_words)
+        elif args.cmd == "mem-decide":
+            res = engine.mem_decide(ctx, principal, args.memory_id, args.decision, args.owner_words)
         elif args.cmd == "remember":
             res = engine.remember(ctx, principal, args.text, args.project, args.kind)
         elif args.cmd == "worker-next":

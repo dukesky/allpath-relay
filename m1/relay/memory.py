@@ -162,7 +162,8 @@ def propose(conn, vault: str, type_: str, scope: str, title: str, body: str, sou
     return mid
 
 
-def set_status(conn, vault: str, mem_id: str, status: str, actor: str, keywords=None, effect=None) -> dict:
+def set_status(conn, vault: str, mem_id: str, status: str, actor: str, keywords=None, effect=None,
+               relayed_by=None, owner_words=None) -> dict:
     """Owner-only by construction: the Muse gate does not expose it and the CLI refuses other principals.
 
     The owner may set the item's keywords and effect in the same step, which is how something an assistant
@@ -184,6 +185,7 @@ def set_status(conn, vault: str, mem_id: str, status: str, actor: str, keywords=
     if effect is not None:
         item["effect"] = dict(effect)
     path.write_text(_render(item), encoding="utf8")
-    store.event(conn, None, "memory_status", actor, id=mem_id, **{"from": old, "to": status})
+    extra = {"relayed_by": relayed_by, "owner_words": owner_words} if relayed_by else {}
+    store.event(conn, None, "memory_status", actor, id=mem_id, **{"from": old, "to": status}, **extra)
     reindex(conn, vault)
     return {"id": mem_id, "from": old, "to": status}

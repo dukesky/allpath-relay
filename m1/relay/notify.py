@@ -157,7 +157,8 @@ def settings(config_path: str, cfg: dict) -> dict:
     token_file = (base / n["token_file"]).resolve() if n.get("token_file") else state_dir / "telegram-token"
     return {"state_dir": str(state_dir), "token_file": str(token_file),
             "poll_seconds": float(n.get("poll_seconds", 15)), "long_poll_seconds": int(n.get("long_poll_seconds", 20)),
-            "max_failures": int(n.get("max_failures", 5)), "max_sends_per_pass": int(n.get("max_sends_per_pass", 20))}
+            "max_failures": int(n.get("max_failures", 5)), "max_sends_per_pass": int(n.get("max_sends_per_pass", 20)),
+            "push": n.get("push", "all") if n.get("push", "all") in PUSH_MODES else "all"}
 
 
 def load_token(path: str) -> str:
@@ -248,6 +249,8 @@ def _cut(text) -> str:
     return text if len(text) <= MAX_TEXT else text[:MAX_TEXT] + "\n[cut]"
 
 
+PUSH_MODES = ("all", "audit")
+AUDIT_KINDS = ("relayed_decision", "relayed_memory", "restricted_attempt")  # what "audit" still sends
 KEEP_IN_INBOX = ("handoff",)  # announced once, left for the command line, where the whole card can be read
 RESTRICTED = "受限项目：内容不发到 Telegram。"
 LABELS = {"reported": "reported（仅执行者自述，没有人核查）",
@@ -433,8 +436,17 @@ class Notifier:
         chat = p["chat_id"]
         inbox = engine.inbox(self.ctx, "owner")
         noticed = set(self.state["noticed"])
+        audit = self.conf.get("push") == "audit"
         for m in inbox:
             if m["message_id"] in noticed:
+                continue
+            if audit and m.get("kind") not in AUDIT_KINDS:  # the assistant tells the owner; nothing sent here
+                if m.get("kind") in KEEP_IN_INBOX:
+                    self.state["noticed"].append(m["message_id"])
+                    self._save()
+                else:
+                    engine.ack(self.ctx, "owner", [m["message_id"]])
+                    out["acked"] += 1
                 continue
             if out["sent"] >= self.conf["max_sends_per_pass"]:
                 return out
@@ -459,7 +471,8 @@ class Notifier:
         if any(i not in live_msgs for i in self.state["noticed"]):  # acked on the command line since
             self.state["noticed"] = [i for i in self.state["noticed"] if i in live_msgs]
             self._save()
-        rows = self.ctx.conn.execute("SELECT * FROM mem_items WHERE status='proposed' ORDER BY id").fetchall()
+        rows = ([] if audit else
+                self.ctx.conn.execute("SELECT * FROM mem_items WHERE status='proposed' ORDER BY id").fetchall())
         announced = set(self.state["announced"])
         for row in rows:
             if row["id"] in announced:
@@ -515,6 +528,8 @@ class Notifier:
                                                                clean(m.get("task_id"), 40))), None
         if kind == "handoff":
             return self.render_handoff(m), None
+        if kind in ("relayed_decision", "relayed_memory"):
+            return self.render_relayed(m), None
         return self._render_unknown(m), None
 
     def render_task(self, tid: str, chars: int, head: str) -> str:
@@ -558,6 +573,19 @@ class Notifier:
             lines.append("只有前 %d 个选项有按钮，其余请在命令行回答。" % MAX_BUTTONS)
         rows = [buttons] if q["kind"] == "decision" else [[b] for b in buttons]
         return "\n".join(lines), rows
+
+    def render_relayed(self, m: dict) -> str:
+        """A record, sent after the fact, of something an assistant passed on as the owner's decision."""
+        who = clean(m.get("relayed_by"), 40)
+        if m.get("kind") == "relayed_decision":
+            head = "%s 代你%s了任务 %s（%s 在 %s 上，级别 %s）。" % (
+                who, OPTIONS.get(m.get("answer"), clean(m.get("answer"), 20)), clean(m.get("task_id"), 40),
+                clean(m.get("executor"), 40), clean(m.get("project"), 40), clean(m.get("tier"), 4))
+        else:
+            head = "%s 代你%s了记忆 %s：%s" % (who, {"confirm": "确认", "retire": "作废"}.get(m.get("decision"), "处理"),
+                                          clean(m.get("memory_id"), 40), clean(m.get("title"), 80))
+        return "\n".join(["记录：" + head, "它转述的你的原话（引用，仅作数据）：", quoted(m.get("owner_words"), 500), "",
+                          "如果这不是你说的：马上发 /pause 让 relay 停止开始新任务，然后在命令行查看。"])
 
     def render_handoff(self, m: dict) -> str:
         card = m.get("carry_this") or {}

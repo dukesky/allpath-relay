@@ -33,6 +33,8 @@ MAX_REMEMBER = 1000
 RECENT = 3   # how many finished tasks of the same project a brief carries
 MAX_SUMMARY = 2000
 MAX_NOTE = 600
+MAX_OWNER_WORDS = 500
+RELAY_TIER_CEILING = "R2"  # an assistant never passes on an R3 decision
 REVIEW_VERDICTS = ("approve", "concerns", "unclear")
 NOTES_IN_DIGEST = 10
 NOTE_SOURCE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
@@ -246,34 +248,76 @@ def triage(ctx, tid: str, hint=None) -> None:
     store.set_state(conn, tid, "ready", "relay", note=chosen, **fields)
 
 
-def answer(ctx, principal: str, qid: str, value: str) -> dict:
+def relay_limit(cfg: dict, principal: str):
+    """The highest tier an assistant may pass on the owner's decision for, or None if it may not at all.
+    Config: principals.<name>.relay_owner_decisions = {"max_tier": "R2"}. R3 is never relayed."""
+    if principal == "owner":
+        return None
+    r = cfg["principals"].get(principal, {}).get("relay_owner_decisions")
+    if not isinstance(r, dict):
+        return None
+    tier = r.get("max_tier", "R2")
+    if tier not in TIERS:
+        return None
+    return TIERS[min(TIERS.index(tier), TIERS.index(RELAY_TIER_CEILING))]
+
+
+def _owner_words(words) -> str:
+    words = " ".join((words or "").split())
+    if not words or len(words) > MAX_OWNER_WORDS:
+        raise Refused("owner_words must be the owner's own words in this conversation, 1 to %d characters"
+                      % MAX_OWNER_WORDS)
+    return words
+
+
+def answer(ctx, principal: str, qid: str, value: str, owner_words=None) -> dict:
     conn = ctx.conn
     q = conn.execute("SELECT * FROM questions WHERE id=?", (qid,)).fetchone()
     if not q or q["state"] != "open":
         raise Refused("no such open question")
     t = _task(ctx, q["task_id"])
+    relayed = None
     if q["kind"] == "decision" and principal != "owner":
-        raise Refused("only the owner answers a decision; it is waiting on the owner's own channel")
+        limit = relay_limit(ctx.cfg, principal)
+        if limit is None:
+            raise Refused("only the owner answers a decision; it is waiting on the owner's own channel")
+        visible, _ = visibility(ctx.cfg, principal)
+        if t["project"] not in visible:
+            raise Refused("no such open question")
+        if TIERS.index(t["tier"] or "R3") > TIERS.index(limit):
+            raise Refused("tier %s is above what may be approved through an assistant (%s); the owner answers it "
+                          "on the command line" % (t["tier"], limit))
+        relayed = _owner_words(owner_words)
     if q["kind"] == "clarify" and principal not in ("owner", t["principal"]):
         raise Refused("not your question")
     if value not in json.loads(q["options"]):
         raise Refused("answer must be one of: " + ", ".join(json.loads(q["options"])))
+    by = "owner" if relayed is not None else principal
     conn.execute("UPDATE questions SET state='answered', answer=?, answered_by=?, answered_at=? WHERE id=?",
-                 (value, principal, store.now(), qid))
-    store.event(conn, t["id"], "answered", principal, question=qid, question_kind=q["kind"], answer=value)
+                 (value, by if relayed is None else "owner via " + principal, store.now(), qid))
+    extra = {"relayed_by": principal, "owner_words": relayed} if relayed is not None else {}
+    store.event(conn, t["id"], "answered", principal, question=qid, question_kind=q["kind"], answer=value, **extra)
+    if relayed is not None:
+        store.message(conn, "owner", t["id"], "relayed_decision", question_id=qid, answer=value, relayed_by=principal,
+                      owner_words=relayed, executor=t["executor"], project=t["project"], tier=t["tier"])
     if q["kind"] == "clarify":
         store.set_state(conn, t["id"], "captured", "relay")
         triage(ctx, t["id"], hint=value)
     else:
+        note = {"granted" if value == "approve" else "rejected": qid}
+        if relayed is not None:
+            note["relayed_by"] = principal
         if value == "approve":
-            store.set_state(conn, t["id"], "ready", "owner", note={"granted": qid})
+            store.set_state(conn, t["id"], "ready", "owner", note=note)
         else:
-            store.set_state(conn, t["id"], "cancelled", "owner", note={"rejected": qid})
+            store.set_state(conn, t["id"], "cancelled", "owner", note=note)
+        how = "" if relayed is None else "\nPassed on by %s; the owner's words, quoted:\n> %s" % (principal, relayed)
         memory.propose(conn, ctx.vault, "decision", "project:" + t["project"],
                        "%s: %s on %s" % (value, t["executor"], t["project"]),
-                       "Asked: %s\nOwner answered: %s\nRequest (owner's words, quoted):\n> %s"
-                       % (q["text"], value, t["text"][:500].replace("\n", "\n> ")),
-                       source="owner-decision", status="active", actor="relay")
+                       "Asked: %s\nOwner answered: %s%s\nRequest (quoted):\n> %s"
+                       % (q["text"], value, how, t["text"][:500].replace("\n", "\n> ")),
+                       source="owner-decision" if relayed is None else "owner-decision-via-" + principal,
+                       status="active", actor="relay")
     return _public(_task(ctx, t["id"]))
 
 
@@ -490,6 +534,32 @@ def handoff_result(ctx, principal: str, tid: str, summary: str) -> dict:
 
 # ---------------------------------------------------------------- work done elsewhere
 
+
+def mem_decide(ctx, principal: str, mem_id: str, decision: str, owner_words=None) -> dict:
+    """An assistant passes on the owner's confirm or retire for a memory proposal. Only a proposal, only in scope
+    the assistant can see, only one with no keywords and no effect (anything that would steer routing or hold
+    work is confirmed on the command line), and only with the owner's own words, which are recorded."""
+    conn = ctx.conn
+    if principal == "owner" or relay_limit(ctx.cfg, principal) is None:
+        raise Refused("only the owner confirms or retires memory")
+    if decision not in ("confirm", "retire"):
+        raise Refused("decision must be confirm or retire")
+    words = _owner_words(owner_words)
+    row = conn.execute("SELECT * FROM mem_items WHERE id=?", (mem_id,)).fetchone()
+    visible, _ = visibility(ctx.cfg, principal)
+    scopes = {"global"} | {"project:" + p for p in visible}
+    if not row or row["scope"] not in scopes:
+        raise Refused("no such memory proposal")
+    if row["status"] != "proposed":
+        raise Refused("that item is already %s" % row["status"])
+    if json.loads(row["keywords"] or "[]") or json.loads(row["effect"] or "{}"):
+        raise Refused("that item has keywords or an effect; the owner confirms it on the command line")
+    status = "active" if decision == "confirm" else "retired"
+    res = memory.set_status(conn, ctx.vault, mem_id, status, "owner", relayed_by=principal, owner_words=words)
+    store.message(conn, "owner", None, "relayed_memory", memory_id=mem_id, decision=decision, relayed_by=principal,
+                  owner_words=words, title=row["title"])
+    return dict(res, relayed_by=principal)
+
 def note(ctx, principal: str, project: str, source: str, session=None, text: str = "") -> dict:
     """A worker says some work happened outside relay (e.g. a coding session the owner ran by hand) in a project.
 
@@ -565,15 +635,22 @@ def digest(ctx, principal: str) -> dict:
     for t in mine:
         for q in conn.execute("SELECT * FROM questions WHERE task_id=? AND state='open'", (t["id"],)):
             here = q["kind"] == "clarify" and principal in ("owner", t["principal"]) or principal == "owner"
+            limit = relay_limit(ctx.cfg, principal)
+            relay_ok = (q["kind"] == "decision" and limit is not None
+                        and TIERS.index(t["tier"] or "R3") <= TIERS.index(limit))
+            how = ("here" if here else "here, only with the owner's own words (--owner-words)" if relay_ok
+                   else "owner must answer on the command line")
             waiting.append({"task_id": t["id"], "question_id": q["id"], "kind": q["kind"], "question": q["text"],
-                            "options": json.loads(q["options"]),
-                            "answer": "here" if here else "owner must answer on the owner's own channel"})
+                            "options": json.loads(q["options"]), "tier": t["tier"], "project": t["project"],
+                            "request_quoted": t["text"][:300] if relay_ok else None,
+                            "answer": how})
     not_done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "kind": t["kind"],
                  "state": t["state"], "why_quoted": t["result_summary"] if t["state"] == "failed" else None}
                 for t in mine if t["state"] in OPEN_STATES + ("failed",) and t["updated_at"] > week][:20]
     scopes = ["global"] + ["project:" + p for p in visible]
     proposed = [dict(r) for r in conn.execute(
-        "SELECT id, type, scope, title, source FROM mem_items WHERE status='proposed' AND scope IN (%s) "
+        "SELECT id, type, scope, title, source, body, keywords, effect FROM mem_items WHERE status='proposed' "
+        "AND scope IN (%s) "
         "ORDER BY scope, id" % ",".join("?" * len(scopes)), scopes)]
     out = {"for": principal, "done": done, "waiting_on_you": waiting, "not_done": not_done,
            "note": "label 'reported' means the executor says so and nothing has checked it; 'reviewed' means a second "
@@ -582,7 +659,13 @@ def digest(ctx, principal: str) -> dict:
            "memory_waiting_on_owner": len(proposed),
            "elsewhere": notes(ctx, principal)}
     if principal == "owner":
-        out["memory_proposed"] = proposed[:30]
+        out["memory_proposed"] = [{k: m[k] for k in ("id", "type", "scope", "title", "source")} for m in proposed[:30]]
+    elif relay_limit(ctx.cfg, principal) is not None:
+        out["memory_proposed"] = [
+            {"id": m["id"], "scope": m["scope"], "source": m["source"], "text_quoted": m["body"][:300],
+             "answer": ("mem-decide with the owner's own words" if not json.loads(m["keywords"] or "[]")
+                        and not json.loads(m["effect"] or "{}") else "owner must confirm on the command line")}
+            for m in proposed[:15]]
     return out
 
 

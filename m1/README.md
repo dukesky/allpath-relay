@@ -116,7 +116,7 @@ would pass 2000 characters, the answer is cut (marked), never the verdict.
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 215 tests
+cd m1 && python3 -m unittest discover -s tests      # 231 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -124,7 +124,7 @@ cd m1 && python3 -m unittest discover -s tests      # 215 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 215 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 231 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
@@ -137,7 +137,8 @@ cd m1 && python3 -m unittest discover -s tests      # 215 tests
 | Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
 | Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
-| The owner's own channel | `relay/notify.py`: a Telegram bot paired to one private chat, run on the control host inside `deploy/notify.sb` (port 443 and DNS only). Pushes results, decisions and memory proposals; buttons approve, reject, confirm or retire, each signed. Running on the control host since 2026-12-20, paired to the owner's chat; messages in Chinese. Verified from the phone: a result, a decision approved by button, a memory item confirmed by button |
+| The owner's own channel | `relay/notify.py`: a Telegram bot paired to one private chat, run on the control host inside `deploy/notify.sb` (port 443 and DNS only). Pushes results, decisions and memory proposals; buttons approve, reject, confirm or retire, each signed. Running on the control host since 2026-12-20, paired to the owner's chat; messages in Chinese. Verified from the phone: a result, a decision approved by button, a memory item confirmed by button. Since D43 it sends only records of what the assistant passed on as the owner's answer (`notify.push: audit`) |
+| The assistant passing on the owner's answers | `answer … --owner-words` and `mem-decide … --owner-words` for a principal with `relay_owner_decisions`: the owner's words recorded, never above tier R2, never a memory item that steers, never outside the assistant's projects (D43). Tests only so far |
 | Task kind | `submit --kind change|question|research` picks the executor through `kind_executors`; an owner's rule still wins, keyword routes are the fallback |
 | Usage guard beyond the daily count, cloud sessions | Not in this skeleton |
 
