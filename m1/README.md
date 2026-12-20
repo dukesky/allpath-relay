@@ -3,7 +3,7 @@
 Status 2026-12-19: tested locally and **deployed on the Air behind the fixed-verb gate** (`deploy/`). Muse has
 filed through it with its restricted key, and one request went Muse → ledger → Claude Code on the Pro (no
 tools, text answer) → Muse. A later request was answered from a read-only copy of a repository's committed
-files (`argv_in_tree`). No Codex or ChatGPT call has been made through it, and no task that changes files has run. `deploy/worker.example.json` shows the worker's side.
+files (`argv_in_tree`). The worker runs on a one-minute timer on the Pro (`deploy/install-worker.sh`), with a daily limit and a stop file. No Codex or ChatGPT call has been made through it, and no task that changes files has run. `deploy/worker.example.json` shows the worker's side.
 
 What it is: the smallest control plane that makes "say it to Muse, an agent does it, read the result back from
 Muse" one traceable loop. About 1,150 lines of Python, standard library only, Python 3.9+ (the Air's system
@@ -49,7 +49,7 @@ flowchart LR
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 32 tests
+cd m1 && python3 -m unittest discover -s tests      # 37 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -57,15 +57,16 @@ cd m1 && python3 -m unittest discover -s tests      # 32 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 32 tests pass on Python 3.12 and 3.9 |
-| The same over real SSH with a forced-command key | Not tested |
-| Muse actually calling it | Not tested; needs the owner and Muse |
-| Starting Claude Code from the worker | Not tested; the `claude` CLI in the Pro's shell is not signed in |
-| Starting Codex from the worker | Not possible today; Codex CLI 0.38.0 fails to parse the config file on both hosts |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 37 tests pass on Python 3.12 and 3.9 |
+| The same over real SSH with a forced-command key | Done on the author's two machines |
+| Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
+| Starting Claude Code from the worker | Done, read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files |
+| Starting Codex from the worker | Not wired in: its read-only sandbox can still read files outside the project |
 | ChatGPT chats | Cannot be started by any program. Handled as a hand-off card the owner carries, then `result` |
 | Result quality | Every result is labelled `reported`: the executor's own claim, unchecked. Review is the next layer |
 | Model-based triage | Not wired in. Routing is deterministic only |
-| Scheduling, usage guard, Telegram, cloud sessions | Not in this skeleton |
+| Worker on a timer | `--scheduled`: at most one task per start, no overlap, a required daily limit, a stop file. Run by launchd every 60 s on the Pro; fetches only while that machine is awake and logged in |
+| Usage guard beyond the daily count, Telegram, cloud sessions | Not in this skeleton |
 
 ## Deploying to the Air (not done; needs the owner's go-ahead)
 
@@ -73,4 +74,4 @@ cd m1 && python3 -m unittest discover -s tests      # 32 tests
 2. `host_role` set to `control` in its config, which refuses any locally run executor.
 3. Two lines in `relay`'s `~/.ssh/authorized_keys`, each `restrict,command="/usr/bin/python3 -m relay.gate --principal <muse|worker> --config <path>"`.
 4. A timer that runs `relay.cli tick` every minute (it only expires leases and issues hand-off cards).
-5. On the Pro: a worker config naming the executor commands, run by hand at first.
+5. On the Pro: a worker config naming the executor commands; `deploy/install-worker.sh <worker.json>` installs it as a per-user launchd agent (pause: `touch ~/relay-worker/state/STOP`).

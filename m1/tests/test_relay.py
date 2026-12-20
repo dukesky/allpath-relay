@@ -251,6 +251,59 @@ class ExecutionTests(Base):
         self.assertEqual((nxt["task_id"], nxt["resume_session"]), (b["task_id"], "sess-sidecar"))
         self.assertEqual(worker.run_once(wcfg, self.local_call())["did"], "idle")
 
+    def test_scheduled_worker_stops_at_its_daily_limit_and_leaves_the_task_waiting(self):
+        state = pathlib.Path(self.tmp) / "wstate"
+        wcfg = {"name": "pro", "state_dir": str(state), "max_runs_per_day": 2,
+                "executors": {"claude": {"argv": ECHO, "timeout_seconds": 20}}}
+        ids = [self.muse('submit --text "sidecar: question %d"' % i)["task_id"] for i in range(3)]
+        outs = [worker.run_guarded(wcfg, self.local_call(), today="2026-01-05") for _ in range(3)]
+        self.assertEqual([o["did"] for o in outs], ["ran", "ran", "capped"])
+        self.assertEqual([self.task(i)["state"] for i in ids], ["done", "done", "ready"])
+        self.assertEqual(worker.run_guarded(wcfg, self.local_call(), today="2026-01-06")["did"], "ran")  # next day
+        self.assertEqual(self.task(ids[2])["state"], "done")
+
+    def test_scheduled_worker_does_nothing_while_its_stop_file_exists(self):
+        state = pathlib.Path(self.tmp) / "wstate"
+        state.mkdir()
+        (state / "STOP").write_text("", encoding="utf8")
+        wcfg = {"name": "pro", "state_dir": str(state), "max_runs_per_day": 5,
+                "executors": {"claude": {"argv": ECHO, "timeout_seconds": 20}}}
+        a = self.muse('submit --text "sidecar: a question"')
+        calls = []
+        out = worker.run_guarded(wcfg, lambda args, stdin_text="": calls.append(args) or {"ok": False})
+        self.assertEqual((out["did"], calls), ("stopped", []))  # it does not even contact the control host
+        self.assertEqual(self.task(a["task_id"])["state"], "ready")
+
+    def test_scheduled_worker_does_not_overlap_a_run_in_progress(self):
+        state = pathlib.Path(self.tmp) / "wstate"
+        wcfg = {"name": "pro", "state_dir": str(state), "max_runs_per_day": 5,
+                "executors": {"claude": {"argv": ECHO, "timeout_seconds": 20}}}
+        self.muse('submit --text "sidecar: a question"')
+        inner = []
+
+        def call(args, stdin_text=""):
+            if args[0] == "worker-next":
+                inner.append(worker.run_guarded(wcfg, self.local_call())["did"])
+            return self.local_call()(args, stdin_text)
+        self.assertEqual(worker.run_guarded(wcfg, call)["did"], "ran")
+        self.assertEqual(inner, ["busy"])
+
+    def test_scheduled_worker_keeps_only_its_latest_run_folders(self):
+        state = pathlib.Path(self.tmp) / "wstate"
+        wcfg = {"name": "pro", "state_dir": str(state), "max_runs_per_day": 9, "keep_runs": 2,
+                "executors": {"claude": {"argv": ECHO, "timeout_seconds": 20}}}
+        for i in range(3):
+            self.muse('submit --text "sidecar: question %d"' % i)
+            self.assertEqual(worker.run_guarded(wcfg, self.local_call())["did"], "ran")
+        self.assertEqual(worker.run_guarded(wcfg, self.local_call())["did"], "idle")
+        self.assertEqual(len(list((state / "runs").iterdir())), 2)
+
+    def test_scheduled_worker_requires_a_daily_limit(self):
+        wcfg = {"name": "pro", "state_dir": str(pathlib.Path(self.tmp) / "wstate"),
+                "executors": {"claude": {"argv": ECHO, "timeout_seconds": 20}}}
+        self.muse('submit --text "sidecar: a question"')
+        self.assertEqual(worker.run_guarded(wcfg, self.local_call())["did"], "error")
+
     def _repo(self):
         """A git repository with one committed file, one ignored secret and one committed symlink out of it."""
         repo = pathlib.Path(self.tmp) / "repo"

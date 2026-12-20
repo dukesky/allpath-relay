@@ -16,6 +16,9 @@
     "ConnectTimeout=15",
     "<user>@<control-host>"
   ],
+  "state_dir": "<home>/relay-worker/state",
+  "max_runs_per_day": 20,
+  "keep_runs": 50,
   "executors": {
     "selftest": {
       "argv": [

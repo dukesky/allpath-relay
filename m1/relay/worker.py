@@ -14,11 +14,19 @@ worker.json:
 
 When the task's project has a "repo" here and the executor has "argv_in_tree", the executor starts inside a
 throwaway copy of that repository's last commit: tracked text files only (no links, media, archives or very
-large files). Files git ignores (.env, credentials, local databases) and uncommitted work are never in the copy. Otherwise "argv" runs in an empty folder.
+large files). Files git ignores (.env, credentials, local databases) and uncommitted work are never in the copy.
+Otherwise "argv" runs in an empty folder.
+
+Started by a scheduler (--scheduled), the worker also needs in worker.json:
+  "state_dir": "/path/it/owns",     # holds the day's count, a lock, and the latest run folders
+  "max_runs_per_day": 30,           # required: after this many tasks in a local day it leaves tasks waiting
+  "keep_runs": 50                   # optional: how many run folders to keep
+An empty file named STOP in state_dir makes every scheduled start do nothing, without contacting the control host.
 """
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import pathlib
@@ -27,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from . import engine, runner
 
@@ -106,13 +115,15 @@ def export_tree(repo: str, dest: pathlib.Path, max_file: int = MAX_FILE, max_tot
     return True
 
 
-def run_once(cfg: dict, call, workdir=None) -> dict:
+def run_once(cfg: dict, call, workdir=None, started=None) -> dict:
     reply = call(["worker-next", "--executors", ",".join(sorted(cfg["executors"]))])
     if not reply.get("ok"):
         return {"did": "error", "error": reply.get("error")}
     brief = reply.get("brief")
     if not brief:
         return {"did": "idle"}
+    if started:
+        started()  # a task was handed over: it counts against the day's limit whatever happens next
     ex = cfg["executors"].get(brief["executor"])
     if not ex:  # the control host named something this worker does not offer
         call(["worker-report", "--task", brief["task_id"], "--lease", brief["lease_id"], "--status", "failed"],
@@ -148,13 +159,52 @@ def run_once(cfg: dict, call, workdir=None) -> dict:
             "view": view}
 
 
+def run_guarded(cfg: dict, call, today=None) -> dict:
+    """One scheduled start: at most one task, never two at once, never more than the day's limit."""
+    try:
+        state, cap = pathlib.Path(cfg["state_dir"]), int(cfg["max_runs_per_day"])
+    except (KeyError, TypeError, ValueError):
+        return {"did": "error", "error": "a scheduled worker needs state_dir and max_runs_per_day in its config"}
+    state.mkdir(parents=True, exist_ok=True)
+    if (state / "STOP").exists():
+        return {"did": "stopped"}
+    with open(str(state / "lock"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return {"did": "busy"}
+        day, counts_path = today or time.strftime("%Y-%m-%d"), state / "runs-per-day.json"
+        try:
+            used = int(json.loads(counts_path.read_text(encoding="utf8")).get(day, 0))
+        except (OSError, ValueError, AttributeError, TypeError):
+            used = 0
+        if used >= cap:
+            return {"did": "capped", "day": day, "limit": cap}
+
+        def started():
+            counts_path.write_text(json.dumps({day: used + 1}), encoding="utf8")
+        runs = state / "runs"
+        out = run_once(cfg, call, runs / ("%s-%d" % (time.strftime("%Y%m%d-%H%M%S"), time.time_ns() % 10 ** 9)),
+                       started)
+        if runs.is_dir():
+            for old in sorted(runs.iterdir())[:-max(1, int(cfg.get("keep_runs", 50)))]:
+                shutil.rmtree(str(old), ignore_errors=True)
+        return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
-    ap.add_argument("--once", action="store_true", required=True, help="run at most one task, then exit")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--once", action="store_true", help="run at most one task, then exit")
+    mode.add_argument("--scheduled", action="store_true",
+                      help="as --once, for a scheduler: daily limit, stop file, no overlap, quiet when idle")
     a = ap.parse_args()
     cfg = json.loads(pathlib.Path(a.config).read_text(encoding="utf8"))
-    print(json.dumps(run_once(cfg, ssh_transport(cfg["control"]))))
+    call = ssh_transport(cfg["control"])
+    out = run_guarded(cfg, call) if a.scheduled else run_once(cfg, call)
+    if not (a.scheduled and out["did"] in ("idle", "stopped", "busy")):
+        print(json.dumps(dict(out, at=time.strftime("%Y-%m-%dT%H:%M:%S%z"))), flush=True)
     return 0
 
 
