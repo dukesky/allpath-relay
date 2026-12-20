@@ -5,7 +5,9 @@
 **Phase:** milestone 1 ("one front door through Muse", set by the owner on 2026-12-19) — control plane
 deployed on the Air (owner's account, sandboxed, D36); Muse has the operating rules and passed acceptance; one
 request went Muse → ledger → Claude Code on the Pro (no tools) → Muse. Nothing that changes files has run; the
-vault is empty; the worker on the Pro fetches tasks on a one-minute timer (20 a day at most).
+worker on the Pro fetches tasks on a one-minute timer (20 a day at most). Memory is wired into briefs and routing
+(D37); sixteen drafted items (the owner's own words, with sources) wait in the vault for his confirmation, and
+none is active.
 **Status:** first real round trip done; next is what the executor may touch, and the owner's project list
 (section 7); decisions D27–D36
 **Last updated:** 2026-12-19
@@ -120,9 +122,10 @@ documents were not rendered during this phase.
 
 | Project list and read-only view, 2026-12-19 ~15:00 PST | The owner asked the lead to derive the project list from what is on the Pro. Thirteen projects are configured on the control host (ids and aliases are in `private/`, since some are unpublished work); the assistant was given the ids. Worker change: if its own config names a repository for the task's project, the executor starts in a throwaway copy of the last commit (tracked files only, links removed) — 3 new tests, 32 pass. Probe with the real CLI (`--restricted --tools "Read,Grep,Glob"`): files inside the copy readable, a canary file outside it and `/etc/hosts` refused. Then end to end: the assistant filed a question about this repository's README, the answer (5 table rows, first words of each) matched the file, the copy was removed afterwards, event log intact (16 events), trading service unchanged. At first only six public repositories had a folder; after the owner's go-ahead five private ones were added. Their committed files were scanned for secret-like names and key-like strings first (none; five hits in one repository were product ids that happen to begin with `sk-`). One of them carries 2.8 GB of images, so the copy now reads git's object store directly and leaves out media, archives, links and files over 1 MB, listing what it left out in `RELAY_VIEW.txt` (3 GB → 14 MB, under a second). An owner-filed question on a private project was answered correctly from the copy (two facts, both checked against the files). Codex CLI updated 0.38.0 → 0.179.0 at the owner's request; it reads its config and reports a ChatGPT login. |
 | Worker on a timer, 2026-12-19 16:40–16:47 PST | The owner chose automatic. `relay.worker --scheduled` added: one task per start, a lock against overlap, a required daily limit counted when a task is handed over, a stop file checked before the control host is contacted, run folders pruned (5 new tests, 37 pass on 3.9 and 3.12). Installed on the Pro with `m1/deploy/install-worker.sh` as a per-user launchd agent, 60 s interval, from its own copy of the code. Usage credits read as off (spent 0). Checks: an owner-filed question was fetched 50 s after filing with no one starting anything and answered correctly from the copy (`view: tree`, Sonnet, no denied tool calls); with the stop file present the control host's call log shows no fetch for two intervals, and fetching resumed after removing it; a question filed by Muse (new external id) was fetched 53 s later and answered `docs/architecture.svg`, which is the path in the README; event log intact (28 events); trading service healthy, same pid. Not checked: behaviour across sleep or network loss, or actually reaching the limit outside the tests. |
+| Memory in use, 2026-12-19 17:10–17:25 PST | The owner asked for the memory system next. Added (D37; 8 new tests, 45 pass on 3.9 and 3.12): `recent` in the brief (the project's last three finished tasks, quoted); routing by a confirmed global rule with keywords and a project as its effect; `remember` for the assistant (verbatim proposal, no keywords, no effect, daily limit); `mem-confirm --keywords --effect`, `mem-show`, `mem-add --source`; proposals listed in the owner's digest and counted in the assistant's; a `context_pack` event per lease. Deployed to the control host (code hash matches; the outer gate allows the one new verb; key file unchanged at 3 lines). Checks on the real path with one self-test item the lead activated and then retired: the executor answered with a string that exists only in that item; a follow-up ("reverse the digits in the previous answer") came back right, which needs `recent`; the lease's event lists the item and three earlier tasks. The assistant was given two more rules (`m0/air/muse-relay-rules-v2.md`), called `remember` once (returned `proposed`), and read the waiting count back; its test proposal was retired. Sixteen items drafted from the owner's brief, his global notes and this session (exact quotes, sources named; the list is in `private/`) were added as proposals. Event log intact (59 events); trading service healthy, same pid. Not checked: any of the sixteen in effect; search quality beyond a handful of items; a routing rule on the real host (tests only). |
 
 Not verified: an executor that changes anything; Codex as an executor; the hand-off path with a real chat product;
-memory shaping a brief (vault empty); the timer over days (sleep, network loss, reaching the daily limit in real
+memory with the owner's real items (none confirmed yet) and retrieval once there are many; the timer over days (sleep, network loss, reaching the daily limit in real
 use); whether Muse keeps the rules across sessions.
 
 ## 6. Open items
@@ -157,7 +160,14 @@ the hand-off transport for ChatGPT; triage on twenty real ideas; review on real 
    files outside the project, so it is not wired in yet.
 5. Writing tasks (edit, test, pull request) are not designed into the worker at all yet.
 
-**Then:** the vault's first owner-confirmed rules (it is empty); count twenty real captures; then the review
+**Waiting on the owner now:** confirm, edit or reject the sixteen drafted memory items (`relay mem-list --status
+proposed` on the control host, or by telling the lead).
+
+**Memory, not built yet:** expiry dates and superseding links; a sensitivity label; the vault under version
+control and backed up off the control host; a model that proposes items from results; a way to confirm without
+SSH; golden queries for retrieval.
+
+**Then:** count twenty real captures; then the review
 layer, relay's own notification channel, cloud sessions.
 
 **Still only the owner's:** H1 (compute, data, work material), H3 (the written question to the vendor).

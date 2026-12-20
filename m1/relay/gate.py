@@ -18,7 +18,7 @@ import sys
 from . import engine
 
 ALLOWED = {
-    "muse": ("submit", "digest", "status", "inbox", "ack", "answer"),
+    "muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember"),
     "worker": ("worker-next", "worker-report"),
 }
 MAX_LINE = 6000
@@ -47,6 +47,11 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s = sub.add_parser("answer", add_help=False)
         s.add_argument("question_id")
         s.add_argument("value")
+    if "remember" in allowed:
+        s = sub.add_parser("remember", add_help=False)
+        s.add_argument("--text", required=True)
+        s.add_argument("--project")
+        s.add_argument("--kind")
     if "worker-next" in allowed:
         s = sub.add_parser("worker-next", add_help=False)
         s.add_argument("--executors", required=True)
@@ -94,6 +99,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = {"acked": engine.ack(ctx, principal, args.ids)}
         elif args.cmd == "answer":
             res = engine.answer(ctx, principal, args.question_id, args.value)
+        elif args.cmd == "remember":
+            res = engine.remember(ctx, principal, args.text, args.project, args.kind)
         elif args.cmd == "worker-next":
             res = {"brief": engine.worker_next(ctx, principal, args.executors.split(","))}
         elif args.cmd == "worker-report":

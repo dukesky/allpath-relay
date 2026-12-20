@@ -28,7 +28,7 @@ flowchart LR
 
 | File | Role |
 |---|---|
-| `relay/gate.py` | Forced-command entry for a restricted SSH key. Parses the request as arguments, never runs it. The principal comes from the key. Muse may `submit`, `digest`, `status`, `inbox`, `ack`, `answer` (clarifications only). A worker may `worker-next`, `worker-report`. |
+| `relay/gate.py` | Forced-command entry for a restricted SSH key. Parses the request as arguments, never runs it. The principal comes from the key. Muse may `remember` (a proposal only), `submit`, `digest`, `status`, `inbox`, `ack`, `answer` (clarifications only). A worker may `worker-next`, `worker-report`. |
 | `relay/engine.py` | Capture, triage, dispatch, collect, digest. Calls no model and no network. |
 | `relay/route.py` | Deterministic project routing (rules settled in the M0 triage tests). |
 | `relay/memory.py` | Vault of Markdown items plus a search index rebuilt from the files. Only `active` items steer or are shown to an executor; steering items always start `proposed` and only the owner activates them. |
@@ -46,10 +46,26 @@ flowchart LR
 4. **Session**: the last session id an executor reported for this project is handed to the next task for the
    same project and executor (`resume_session`).
 
+## Memory
+
+The vault is one Markdown file per item (`rule`, `preference`, `decision`, `fact`), scoped `global` or
+`project:<id>`. An item is `proposed`, `active` or `retired`, and only `active` items are ever read.
+
+| What | How |
+|---|---|
+| Into a brief | `owner_rules`: active rules and preferences in scope whose keywords appear in the request (no keywords = always). `memory`: up to five active items found by full-text search, each with its source. `recent`: the project's last three finished tasks, the request and the result both quoted |
+| Routing | When nothing in the request names a project, an active global rule with keywords and `{"project": "<id>"}` as its effect decides, if it points at one project the submitter may see. Otherwise the question is asked as before |
+| From the assistant | `remember --text "<the owner's words>" [--project id] [--kind …]` writes a proposal: verbatim, source `relayed:<assistant>`, no keywords, no effect, at most ten a day. The assistant has no verb that confirms |
+| The owner | `mem-add`, `mem-list --status proposed`, `mem-show <id>`, `mem-confirm <id> [--keywords a,b] [--effect '{"project": "id"}']`, `mem-retire <id>`. The digest lists what is waiting |
+| Trace | Each lease writes a `context_pack` event with the ids of the rules, items and earlier tasks that went into the brief |
+
+Not here yet: expiry dates, superseding links, a sensitivity label, any model that extracts or merges items, and a
+vendor session being resumed (the thread is carried by `recent` instead).
+
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 37 tests
+cd m1 && python3 -m unittest discover -s tests      # 45 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -57,7 +73,7 @@ cd m1 && python3 -m unittest discover -s tests      # 37 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 37 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 45 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done, read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files |

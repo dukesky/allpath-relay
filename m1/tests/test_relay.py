@@ -195,6 +195,115 @@ class MemoryTests(Base):
         self.assertEqual((row["status"], row["body"]), ("active", "body one"))
 
 
+class MemoryInUseTests(Base):
+    def owner(self, *argv):
+        import contextlib
+        import io
+        from relay import cli
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli.main(["--config", self.cfg_path] + list(argv))
+        return code, json.loads(buf.getvalue())
+
+    def lease(self):
+        return gate.handle("worker", self.cfg_path, "worker-next --executors claude")["brief"]
+
+    def finish(self, brief, text):
+        return gate.handle("worker", self.cfg_path, "worker-report --task %s --lease %s --status done"
+                           % (brief["task_id"], brief["lease_id"]), text)
+
+    def test_brief_carries_earlier_work_in_the_same_project_and_no_other(self):
+        self.muse('submit --text "sidecar: 解析器支持哪些格式"')
+        self.finish(self.lease(), "支持 JSON 和 TOML。")
+        self.muse('submit --text "catchup: 上次实验的学习率是多少"')
+        other = self.lease()
+        self.assertEqual(other["recent"], [])           # another project's thread is not shown
+        self.finish(other, "学习率 3e-4。")
+        self.muse('submit --text "sidecar: 那再加上 YAML 呢"')
+        b = self.lease()
+        self.assertEqual(len(b["recent"]), 1)
+        self.assertEqual((b["recent"][0]["owner_words_quoted"], b["recent"][0]["result_quoted"], b["recent"][0]["label"]),
+                         ("sidecar: 解析器支持哪些格式", "支持 JSON 和 TOML。", "reported"))
+
+    def test_lease_records_which_memory_went_into_the_brief(self):
+        c, v = self.ctx.conn, self.ctx.vault
+        mid = memory.propose(c, v, "fact", "project:sidecar", "解析器 格式", "解析器只支持 JSON。", source="owner")
+        memory.set_status(c, v, mid, "active", "owner")
+        a = self.muse('submit --text "sidecar: 解析器支持哪些格式"')
+        b = self.lease()
+        self.assertEqual([m["id"] for m in b["memory"]], [mid])
+        self.assertEqual(b["memory"][0]["source"], "owner")
+        ev = [json.loads(r["data"]) for r in engine.Ctx(self.cfg_path).conn.execute(
+            "SELECT data FROM events WHERE task_id=? AND kind='context_pack'", (a["task_id"],))]
+        self.assertEqual(ev, [{"memory": [mid], "recent": [], "rules": []}])
+
+    def test_owner_rule_routes_unnamed_work_to_a_project(self):
+        self.assertEqual(self.muse('submit --text "把这周的周报整理一下"')["state"], "needs_clarify")
+        code, out = self.owner("mem-add", "--type", "rule", "--title", "周报指 paperdraft",
+                               "--body", "我说周报，就是 paperdraft 这个项目。")
+        self.assertEqual(self.muse('submit --text "把这周的周报再改一下"')["state"], "needs_clarify")  # still proposed
+        code, conf = self.owner("mem-confirm", out["id"], "--keywords", "周报,weekly report",
+                                "--effect", '{"project": "paperdraft"}')
+        self.assertEqual((code, conf["to"]), (0, "active"))
+        r = self.muse('submit --text "把这周的周报发我看看"')
+        self.assertEqual((r["project"], r["state"], self.task(r["task_id"])["basis"]), ("paperdraft", "ready", "rule"))
+        named = self.muse('submit --text "sidecar: 顺便写进周报"')
+        self.assertEqual(named["project"], "sidecar")    # a project named in the words still wins
+
+    def test_a_routing_rule_cannot_send_work_to_a_project_the_submitter_may_not_see(self):
+        c, v = self.ctx.conn, self.ctx.vault
+        mid = memory.propose(c, v, "rule", "global", "对账", "对账就是家庭账本。", source="owner",
+                             keywords=["对账"], effect={"project": "homeledger"})
+        memory.set_status(c, v, mid, "active", "owner")
+        r = self.muse('submit --text "帮我对账"')
+        self.assertEqual((r["state"], r["project"]), ("needs_clarify", None))
+        mine = engine.submit(engine.Ctx(self.cfg_path), "owner", "帮我对账")
+        self.assertEqual(mine["project"], "homeledger")
+
+    def test_a_routing_rule_without_keywords_routes_nothing(self):
+        c, v = self.ctx.conn, self.ctx.vault
+        mid = memory.propose(c, v, "rule", "global", "everything", "所有事都去 sidecar。", source="owner",
+                             effect={"project": "sidecar"})
+        memory.set_status(c, v, mid, "active", "owner")
+        self.assertEqual(self.muse('submit --text "随便一件事"')["state"], "needs_clarify")
+
+    def test_muse_can_pass_on_something_to_remember_and_it_stays_inert_until_the_owner_confirms(self):
+        r = self.muse('remember --text "sidecar 的回答要先给结论，再给依据" --project sidecar')
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["status"], "proposed")
+        self.muse('submit --text "sidecar: 解析器支持哪些格式"')
+        b = self.lease()
+        self.assertEqual((b["owner_rules"], b["memory"]), ([], []))
+        self.assertEqual(self.muse("digest")["memory_waiting_on_owner"], 1)
+        code, d = self.owner("digest")
+        self.assertEqual([(m["id"], m["source"], m["scope"]) for m in d["memory_proposed"]],
+                         [(r["id"], "relayed:muse", "project:sidecar")])
+        code, shown = self.owner("mem-show", r["id"])
+        self.assertIn("先给结论", shown["body"])
+        self.finish(b, "ok")
+        self.owner("mem-confirm", r["id"])
+        self.muse('submit --text "sidecar: 那 YAML 呢"')
+        self.assertEqual([x["id"] for x in self.lease()["owner_rules"]], [r["id"]])
+        self.assertEqual(self.muse("digest")["memory_waiting_on_owner"], 0)
+
+    def test_what_muse_asks_to_remember_cannot_carry_an_effect_or_reach_a_hidden_project(self):
+        self.assertFalse(self.muse('remember --text "家里的账每月对一次" --project homeledger')["ok"])
+        self.assertFalse(self.muse('remember --text "x" --effect "{}"')["ok"])
+        self.assertFalse(self.muse('remember --text "x" --kind policy')["ok"])
+        self.assertFalse(self.muse("mem-confirm r-12345678")["ok"])
+        r = self.muse('remember --text "少问问题，可逆的事直接做" --kind rule')
+        row = engine.Ctx(self.cfg_path).conn.execute("SELECT * FROM mem_items WHERE id=?", (r["id"],)).fetchone()
+        self.assertEqual((row["status"], row["scope"], row["effect"], row["keywords"]), ("proposed", "global", "{}", "[]"))
+
+    def test_muse_has_a_daily_limit_on_things_to_remember(self):
+        cfg = json.loads(pathlib.Path(self.cfg_path).read_text(encoding="utf8"))
+        cfg["principals"]["muse"]["daily_memory_proposals"] = 2
+        pathlib.Path(self.cfg_path).write_text(json.dumps(cfg), encoding="utf8")
+        self.assertTrue(self.muse('remember --text "一"')["ok"])
+        self.assertTrue(self.muse('remember --text "二"')["ok"])
+        self.assertFalse(self.muse('remember --text "三"')["ok"])
+
+
 class GateTests(Base):
     def test_nothing_but_the_allowed_commands(self):
         marker = pathlib.Path(self.tmp) / "pwned"

@@ -29,8 +29,12 @@ def main(argv=None) -> int:
     s.add_argument("--type", required=True, choices=memory.TYPES); s.add_argument("--scope", default="global")
     s.add_argument("--title", required=True); s.add_argument("--body", required=True)
     s.add_argument("--keywords", default=""); s.add_argument("--effect", default="")
+    s.add_argument("--source", default="owner", help="where it came from, e.g. owner, or observed:<what was read>")
     s = sub.add_parser("mem-list"); s.add_argument("--status")
+    s = sub.add_parser("mem-show"); s.add_argument("id")
     s = sub.add_parser("mem-confirm"); s.add_argument("id")
+    s.add_argument("--keywords", help="comma-separated; replaces the item's keywords")
+    s.add_argument("--effect", help='JSON; replaces the effect of the item, e.g. {"project": "id"} or {"hold": true}')
     s = sub.add_parser("mem-retire"); s.add_argument("id")
     s = sub.add_parser("mem-search"); s.add_argument("query"); s.add_argument("--project")
     a = ap.parse_args(argv)
@@ -59,15 +63,28 @@ def main(argv=None) -> int:
             ok, n, bad = store.verify_chain(c)
             out = {"intact": ok, "events": n, "first_bad_seq": bad}
         elif a.cmd == "mem-add":
-            mid = memory.propose(c, ctx.vault, a.type, a.scope, a.title, a.body, source="owner",
+            mid = memory.propose(c, ctx.vault, a.type, a.scope, a.title, a.body, source=a.source,
                                  keywords=[k.strip() for k in a.keywords.split(",") if k.strip()],
                                  effect=json.loads(a.effect) if a.effect else None, actor=me)
             out = {"id": mid, "status": "proposed", "next": "mem-confirm " + mid}
         elif a.cmd == "mem-list":
             q = "SELECT id, type, scope, status, title FROM mem_items" + (" WHERE status=?" if a.status else "") + " ORDER BY scope, id"
             out = {"items": [dict(r) for r in c.execute(q, (a.status,) if a.status else ())]}
+        elif a.cmd == "mem-show":
+            row = c.execute("SELECT * FROM mem_items WHERE id=?", (a.id,)).fetchone()
+            if not row:
+                raise KeyError(a.id)
+            out = {k: row[k] for k in ("id", "type", "scope", "status", "title", "body", "source")}
+            out.update(keywords=json.loads(row["keywords"]), effect=json.loads(row["effect"]))
         elif a.cmd == "mem-confirm":
-            out = memory.set_status(c, ctx.vault, a.id, "active", me)
+            effect = json.loads(a.effect) if a.effect else None
+            if effect is not None and not isinstance(effect, dict):
+                raise ValueError("effect must be a JSON object")
+            if effect and effect.get("project") and effect["project"] not in ctx.cfg["projects"]:
+                raise ValueError("effect names a project that is not configured")
+            out = memory.set_status(c, ctx.vault, a.id, "active", me, effect=effect,
+                                    keywords=None if a.keywords is None else
+                                    [k.strip() for k in a.keywords.split(",") if k.strip()])
         elif a.cmd == "mem-retire":
             out = memory.set_status(c, ctx.vault, a.id, "retired", me)
         elif a.cmd == "mem-search":

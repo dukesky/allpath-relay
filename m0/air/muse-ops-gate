@@ -7,7 +7,7 @@ authorized_keys lines:
     restrict,command="/usr/bin/python3 /Users/<owner>/bin/muse-ops-gate --principal worker" ssh-ed25519 AAAA... <worker's key>
 
 The same file also fronts relay (the task ledger): the assistant's key may file and read (submit, digest, status,
-inbox, ack, answer); the worker's key may only lease a task and report on it (worker-next, worker-report). Who is
+inbox, ack, answer) and pass on something to remember, which stays a proposal until the owner confirms it (remember); the worker's key may only lease a task and report on it (worker-next, worker-report). Who is
 calling comes from the key's line above, never from the caller. relay itself runs inside the sandbox with no network
 at all, read access to its own code and write access to its own data folder only.
 
@@ -57,7 +57,7 @@ DAILY = QUICK + [
 READS = {"log-read": OPS + "/muse-log.md", "requests-read": OPS + "/requests.md"}
 APPENDS = {"log-append": OPS + "/muse-log.md", "request-append": OPS + "/requests.md"}
 FETCH_VERBS = ("captions", "audio")
-RELAY_VERBS = {"muse": ("submit", "digest", "status", "inbox", "ack", "answer"), "worker": ("worker-next", "worker-report")}
+RELAY_VERBS = {"muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember"), "worker": ("worker-next", "worker-report")}
 VERBS = ["quick-check", "daily-check"] + sorted(READS) + sorted(APPENDS) + list(FETCH_VERBS) + list(RELAY_VERBS["muse"])
 
 # ---- fetch verbs ---------------------------------------------------------------------------------------------

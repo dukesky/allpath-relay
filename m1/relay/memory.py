@@ -122,6 +122,25 @@ def rules_for(conn, text: str, project=None) -> list:
     return out
 
 
+def routed_projects(conn, text: str) -> list:
+    """Project ids that the owner's confirmed global rules attach to words in this text.
+
+    Only rules with keywords count: a rule that names a project but no words would route everything.
+    """
+    out = []
+    for r in conn.execute("SELECT * FROM mem_items WHERE status='active' AND type='rule' AND scope='global' ORDER BY id"):
+        it = _row(r)
+        pid = it["effect"].get("project")
+        if pid and pid not in out and any(contains(text, kw) for kw in it["keywords"]):
+            out.append(pid)
+    return out
+
+
+def proposed_since(conn, actor: str, since: float) -> int:
+    return conn.execute("SELECT COUNT(*) c FROM events WHERE kind='memory_proposed' AND actor=? AND ts>?",
+                        (actor, since)).fetchone()["c"]
+
+
 def propose(conn, vault: str, type_: str, scope: str, title: str, body: str, source: str,
             keywords=(), effect=None, actor: str = "system", status: str = "proposed") -> str:
     """Write a new item. Default `proposed`: no effect on anything until the owner confirms it.
@@ -143,8 +162,12 @@ def propose(conn, vault: str, type_: str, scope: str, title: str, body: str, sou
     return mid
 
 
-def set_status(conn, vault: str, mem_id: str, status: str, actor: str) -> dict:
-    """Owner-only by construction: the Muse gate does not expose it and the CLI refuses other principals."""
+def set_status(conn, vault: str, mem_id: str, status: str, actor: str, keywords=None, effect=None) -> dict:
+    """Owner-only by construction: the Muse gate does not expose it and the CLI refuses other principals.
+
+    The owner may set the item's keywords and effect in the same step, which is how something an assistant
+    passed on (always without either) becomes a rule that steers.
+    """
     if actor != "owner":
         raise PermissionError("only the owner changes a memory item's status")
     if status not in STATUSES:
@@ -156,6 +179,10 @@ def set_status(conn, vault: str, mem_id: str, status: str, actor: str) -> dict:
     item = _parse(path)
     old = item["status"]
     item["status"] = status
+    if keywords is not None:
+        item["keywords"] = list(keywords)
+    if effect is not None:
+        item["effect"] = dict(effect)
     path.write_text(_render(item), encoding="utf8")
     store.event(conn, None, "memory_status", actor, id=mem_id, **{"from": old, "to": status})
     reindex(conn, vault)
