@@ -10,6 +10,7 @@ sandbox checks the resolved path, so a link placed inside the workspace that poi
   SYSTEM_DEVICES, and every folder or file in `tool_dirs` (an interpreter's or a CLI's install folder);
 * read and execute only (no write): the workspace when `writable=False`;
 * read only: every path in `read_only`;
+* read and execute, no write: every folder in `read_exec` (installed dependencies: a virtualenv, node_modules);
 * read and write (and execute): the workspace (unless `writable=False`), the private temp folder `tmp` (made
   fresh when not given) and every path in `write`;
 * write only (no read): the files in `outputs`, for callers that redirect stdout/stderr to a file;
@@ -81,6 +82,12 @@ _TOO_BROAD = ("/", "/Users", "/Volumes", "/private", "/private/var", "/private/t
               "/Library", "/Applications", "/opt", "/opt/homebrew", "/System", "/usr")
 
 
+def too_broad(path) -> bool:
+    """Whether a path (resolved first) is too broad to grant: the root, a top-level system folder, a home folder."""
+    p = _real(path)
+    return p in _TOO_BROAD or os.path.dirname(p) == "/Users"
+
+
 class ConfinementUnavailable(RuntimeError):
     """The sandbox cannot be applied here; the caller must not run the command unconfined."""
 
@@ -141,13 +148,13 @@ def _ancestors(path: str) -> list:
 
 
 def profile(workspace: str, tmp: str, read_only=(), tool_dirs=(), network=False, extra_mach=(), write=(),
-            outputs=(), links=(), writable=True) -> str:
+            outputs=(), links=(), writable=True, read_exec=()) -> str:
     """The profile text. All paths must already be absolute and resolved (wrap does that)."""
     if network not in (False, None, True, "https"):
         raise ValueError("network must be False, True or 'https'")
     rw = ([workspace] if writable else []) + [tmp] + list(write)
     ro = list(read_only) + ([] if writable else [workspace])
-    rx = list(SYSTEM_READ) + list(tool_dirs)
+    rx = list(SYSTEM_READ) + list(tool_dirs) + list(read_exec)
     meta = sorted({a for p in rw + ro + rx + list(links) + list(outputs) for a in _ancestors(p)}
                   | set(SYSTEM_LINKS))
 
@@ -199,12 +206,13 @@ def profile(workspace: str, tmp: str, read_only=(), tool_dirs=(), network=False,
 
 
 def wrap(argv, workspace, read_only=(), tool_dirs=(), network=False, tmp=None, env=None, extra_mach=(), write=(),
-         outputs=(), writable=True):
+         outputs=(), writable=True, read_exec=()):
     """Returns (confined_argv, environment). Raises ConfinementUnavailable rather than ever running unconfined.
 
     Start the result with cwd=workspace. The environment is built from scratch (nothing is inherited from the
     caller): PATH (each tool folder's bin, then the system's), HOME=<tmp>/home, TMPDIR=<tmp>/tmp/ (some tools
-    refuse a config folder under TMPDIR, so the two are kept apart), LANG, plus `env`.
+    refuse a config folder under TMPDIR, so the two are kept apart), LANG, plus `env`. `read_exec` folders are
+    readable and executable like `tool_dirs` but are not put on PATH.
     """
     if not available():
         raise ConfinementUnavailable("sandbox-exec is not available; refusing to run unconfined")
@@ -213,17 +221,18 @@ def wrap(argv, workspace, read_only=(), tool_dirs=(), network=False, tmp=None, e
     ws = _real(workspace)
     if not os.path.isdir(ws):
         raise ValueError("workspace is not a folder: %s" % workspace)
-    for p in [ws] + [_real(x) for x in list(read_only) + list(tool_dirs) + list(write)]:
-        if p in _TOO_BROAD or os.path.dirname(p) == "/Users":
-            raise ValueError("path is too broad to allow: %s" % p)
+    for p in [ws] + list(read_only) + list(tool_dirs) + list(write) + list(read_exec):
+        if too_broad(p):
+            raise ValueError("path is too broad to allow: %s" % _real(p))
     t = _real(tmp) if tmp else _real(tempfile.mkdtemp(prefix="relay-confine-"))
-    if t in _TOO_BROAD or os.path.dirname(t) == "/Users":
+    if too_broad(t):
         raise ValueError("tmp is too broad: %s" % t)
     os.makedirs(t + "/home", exist_ok=True)
     os.makedirs(t + "/tmp", exist_ok=True)
     tools = [_real(d) for d in tool_dirs]
     text = profile(ws, t, [_real(p) for p in read_only], tools, network, extra_mach, [_real(p) for p in write],
-                   [_real(o) for o in outputs], _links(list(read_only) + list(tool_dirs)), writable)
+                   [_real(o) for o in outputs], _links(list(read_only) + list(tool_dirs) + list(read_exec)), writable,
+                   [_real(d) for d in read_exec])
     bins = [d + "/bin" for d in tools if os.path.isdir(d + "/bin")]
     out_env = {"PATH": ":".join(bins + [BASE_PATH]), "HOME": t + "/home", "TMPDIR": t + "/tmp/",
                "LANG": "en_US.UTF-8"}

@@ -320,6 +320,149 @@ class CheckTests(WriteBase):
         self.assertEqual(out["checks"], "not-run")
 
 
+@unittest.skipUnless(confine.can_apply(), "needs the macOS sandbox, and not to be inside one already")
+class CheckDepsTests(WriteBase):
+    """Installed dependencies (a virtualenv, node_modules) appear in the check's copy read-only."""
+
+    def setUp(self):
+        super().setUp()
+        root = pathlib.Path(self.tmp)
+        self.dep = root / "installed" / "site"
+        (self.dep / "fakedep").mkdir(parents=True)
+        (self.dep / "fakedep" / "__init__.py").write_text("VALUE = 'from-the-dependency-41'\n", encoding="utf8")
+        (self.dep / "tool.sh").write_text("#!/bin/sh\necho tool-ran-77\n", encoding="utf8")
+        os.chmod(str(self.dep / "tool.sh"), 0o755)
+        outside = root / "elsewhere"
+        outside.mkdir()
+        (outside / "canary.txt").write_text("canary-9031", encoding="utf8")
+        os.symlink(str(outside / "canary.txt"), str(self.dep / "sneaky.txt"))
+        (self.dep / ".vite-temp").mkdir()  # an install folder's own cache is not brought into the copy
+        self.repo = self._repo()
+        self.head = git(self.repo, "rev-parse", "HEAD").strip()
+
+    def run_check(self, code, **over):
+        rundir = pathlib.Path(self.tmp) / ("run-%d" % len(os.listdir(self.tmp)))
+        rundir.mkdir()
+        spec = check(code, **over)
+        res = workspace.run_confined_checks(str(self.repo), self.head, self.head, spec, rundir)
+        out = rundir / "check-output.txt"
+        return res, out.read_text(encoding="utf8") if out.exists() else ""
+
+    def test_a_check_imports_and_runs_from_a_dependency_folder_but_cannot_write_into_it_or_read_past_it(self):
+        code = ("import os,subprocess,sys\n"
+                "import fakedep\n"
+                "print('import', fakedep.VALUE)\n"
+                "run = subprocess.run(['vendor/site/tool.sh'], capture_output=True, text=True)\n"
+                "print('exec', run.stdout.strip())\n"
+                "link = os.path.islink\n"
+                "print('entries linked', link('vendor/site/fakedep'), link('vendor/site/tool.sh'))\n"
+                "for step in ('write', 'mkdir', 'overwrite', 'link-read', 'cache'):\n"
+                "    try:\n"
+                "        if step == 'write': open('vendor/site/fakedep/new.py', 'w').write('x')\n"
+                "        if step == 'mkdir': os.mkdir('vendor/site/fakedep/newdir')\n"
+                "        if step == 'overwrite': open('vendor/site/tool.sh', 'w').write('x')\n"
+                "        if step == 'link-read': print(open('vendor/site/sneaky.txt').read())\n"
+                "        if step == 'cache':\n"
+                "            os.mkdir('vendor/site/.vite-temp'); open('vendor/site/.vite-temp/c', 'w').write('x')\n"
+                "        print(step, 'allowed')\n"
+                "    except Exception as exc: print(step, 'blocked', type(exc).__name__)\n")
+        # -I ignores PYTHONPATH, so put the folder on sys.path from inside instead
+        code = "import sys; sys.path.insert(0, 'vendor/site')\n" + code
+        res, log = self.run_check(code, deps={"vendor/site": str(self.dep)})
+        self.assertEqual(res["state"], "passed", log)
+        self.assertIn("import from-the-dependency-41", log)
+        self.assertIn("exec tool-ran-77", log)
+        self.assertIn("entries linked True True", log)
+        for step in ("write", "mkdir", "overwrite", "link-read"):
+            self.assertIn(step + " blocked", log)
+        self.assertIn("cache allowed", log)  # a new entry next to the links lands in the copy, not the dependency
+        self.assertNotIn("canary-9031", log)
+        self.assertFalse((self.dep / "fakedep" / "new.py").exists())
+        self.assertFalse((self.dep / "fakedep" / "newdir").exists())
+        self.assertFalse((self.dep / ".vite-temp" / "c").exists())
+        self.assertEqual((self.dep / "tool.sh").read_text(encoding="utf8"), "#!/bin/sh\necho tool-ran-77\n")
+        # removing the copy removed the links, not what they point to
+        self.assertTrue((self.dep / "fakedep" / "__init__.py").exists())
+
+    def test_a_link_from_a_dependency_back_into_the_project_reads_the_commit_not_the_checkout(self):
+        # a workspace package: node_modules/@org/pkg -> the project's own src folder
+        nm = pathlib.Path(self.tmp) / "installed" / "node_modules"
+        (nm / "@org").mkdir(parents=True)
+        os.symlink(str(pathlib.Path(self.repo) / "src"), str(nm / "@org" / "pkg"))
+        committed = git(self.repo, "show", "HEAD:src/a.py")
+        (pathlib.Path(self.repo) / "src" / "a.py").write_text("uncommitted edit\n", encoding="utf8")
+        code = ("import os; p = 'node_modules/@org/pkg/a.py'\n"
+                "print('target', os.path.realpath(p).startswith(os.getcwd()))\n"
+                "print('content', repr(open(p).read()))\n")
+        res, log = self.run_check(code, deps={"node_modules": str(nm)})
+        self.assertEqual(res["state"], "passed", log)
+        self.assertIn("target True", log)
+        self.assertIn("content %r" % committed, log)
+        self.assertNotIn("uncommitted edit", log)
+
+    def test_env_reaches_the_check_and_python_finds_the_dependency_through_pythonpath(self):
+        spec = {"argv": [REAL_PY, "-c", "import os, fakedep; print(os.environ['RELAY_MODE'], fakedep.VALUE)"],
+                "timeout_seconds": 30, "deps": {".venv-site": str(self.dep)},
+                "env": {"RELAY_MODE": "unit-only", "PYTHONPATH": ".venv-site"}}
+        rundir = pathlib.Path(self.tmp) / "run-env"
+        rundir.mkdir()
+        res = workspace.run_confined_checks(str(self.repo), self.head, self.head, spec, rundir)
+        log = (rundir / "check-output.txt").read_text(encoding="utf8")
+        self.assertEqual(res["state"], "passed", log)
+        self.assertIn("unit-only from-the-dependency-41", log)
+
+    def test_a_check_can_raise_the_file_size_limit_of_its_own_copy(self):
+        code = "import os,sys; sys.exit(0 if os.path.exists('huge.txt') else 1)"
+        res, _ = self.run_check(code)
+        self.assertEqual(res["state"], "failed-before")  # left out of the copy by default
+        res, log = self.run_check(code, max_file_bytes=5_000_000)
+        self.assertEqual(res["state"], "passed", log)
+
+    def test_a_dependency_path_that_is_already_in_the_commit_is_not_replaced(self):
+        res, _ = self.run_check("print(1)", deps={"README.md": str(self.dep)})
+        self.assertEqual(res["state"], "not-run")
+        self.assertIn("already in the commit", res["line"])
+
+    def test_bad_specs_are_not_run_and_say_why(self):
+        outside = pathlib.Path(self.tmp) / "elsewhere"
+        ok = check("print(1)")
+        cases = {
+            "relative target": dict(ok, deps={"x": "relative/folder"}),
+            "missing target": dict(ok, deps={"x": str(outside / "nope")}),
+            "a file, not a folder": dict(ok, deps={"x": str(outside / "canary.txt")}),
+            "a home folder": dict(ok, deps={"x": os.path.expanduser("~")}),
+            "the root": dict(ok, deps={"x": "/"}),
+            "holds the project": dict(ok, deps={"x": str(pathlib.Path(self.repo).parent)}),
+            "is the project": dict(ok, deps={"x": str(self.repo)}),
+            "inside .git": dict(ok, deps={"x": str(pathlib.Path(self.repo) / ".git")}),
+            "absolute copy path": dict(ok, deps={"/abs": str(self.dep)}),
+            "dot-dot copy path": dict(ok, deps={"../up": str(self.dep)}),
+            "git copy path": dict(ok, deps={".git/x": str(self.dep)}),
+            "nested copy paths": dict(ok, deps={"a": str(self.dep), "a/b": str(outside)}),
+            "deps not a map": dict(ok, deps=[str(self.dep)]),
+            "secret-looking env": dict(ok, env={"OPENAI_API_KEY": "x"}),
+            "token env": dict(ok, env={"GH_TOKEN": "x"}),
+            "home env": dict(ok, env={"HOME": "/tmp"}),
+            "non-string env": dict(ok, env={"N": 3}),
+            "bad env name": dict(ok, env={"A B": "x"}),
+            "relative program": dict(ok, argv=["python3", "-c", "1"]),
+            "broad tool folder": dict(ok, tool_dirs=["/opt"]),
+            "relative tool folder": dict(ok, tool_dirs=["lib"]),
+            "huge file limit": dict(ok, max_file_bytes=10 ** 9),
+        }
+        rundir = pathlib.Path(self.tmp) / "run-bad"
+        rundir.mkdir()
+        for why, spec in cases.items():
+            with self.subTest(why):
+                self.assertTrue(workspace.check_spec_problem(spec, str(self.repo)))
+                res = workspace.run_confined_checks(str(self.repo), self.head, self.head, spec, rundir)
+                self.assertEqual(res["state"], "not-run", res)
+        self.assertIsNone(workspace.check_spec_problem(
+            dict(ok, deps={"node_modules": str(self.dep), "pkg/a/node_modules": str(outside)},
+                 env={"NODE_ENV": "test", "TZ": "UTC"}), str(self.repo)))
+        self.assertFalse(os.listdir(str(rundir)))  # nothing was even copied
+
+
 def reviewer(code: str, **confine_spec) -> dict:
     """A stand-in second agent: reads the review request on standard input, prints its review."""
     return {"argv": [REAL_PY, "-I", "-c", "import sys; req = sys.stdin.read()\n" + code], "timeout_seconds": 30,
