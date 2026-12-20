@@ -67,7 +67,7 @@ import sys
 import tempfile
 import time
 
-from . import engine, review, runner, workspace
+from . import confine, engine, review, runner, workspace
 
 
 def ssh_transport(prefix: list):
@@ -118,7 +118,10 @@ def run_once(cfg: dict, call, workdir=None, started=None, extra_round=None) -> d
         argv, view = list(ex["argv_in_tree"]), "tree"
     saved = {k: os.environ.pop(k) for k in engine.SECRET_ENV if k in os.environ}
     try:
-        runner.run(str(rundir), int(ex.get("timeout_seconds", 1800)), argv, cwd)
+        if ex.get("confine") is not None:
+            run_confined(ex, argv, rundir, cwd)
+        else:
+            runner.run(str(rundir), int(ex.get("timeout_seconds", 1800)), argv, cwd)
     finally:
         os.environ.update(saved)
         if cwd:
@@ -138,6 +141,63 @@ def run_once(cfg: dict, call, workdir=None, started=None, extra_round=None) -> d
     rep = call(args, summary)
     return {"did": "ran", "task": brief["task_id"], "ok": ok, "reported": bool(rep.get("ok")), "rundir": str(rundir),
             "view": view, "review": seen["state"] if seen else "none"}
+
+
+def run_confined(ex: dict, argv: list, rundir: pathlib.Path, cwd=None) -> dict:
+    """Runs a read-only executor inside relay.confine instead of as the worker's own user. For an agent whose own
+    sandbox cannot nest inside ours (the Codex CLI), or that needs the network: "confine" in its config has the
+    shape of a reviewer's (network, tool_dirs, read_only, extra_mach, env, links, writable), "output_file" names
+    where it leaves its answer, and "{tmp}" is its private folder. It starts in the project copy if there is one,
+    else in an empty folder; the brief arrives on standard input. Never runs unconfined: if the sandbox is not
+    available the run fails. Leaves stdout.txt and exit.json in rundir, as runner.run does."""
+    c, timeout = ex.get("confine") or {}, int(ex.get("timeout_seconds", 1800))
+    work = pathlib.Path(cwd) if cwd else rundir / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    tmp = rundir / "exec-tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    tmp_real = os.path.realpath(str(tmp))
+    fill = lambda v: str(v).replace("{tmp}", tmp_real)  # noqa: E731
+    info = {"returncode": None, "timed_out": False, "seconds": 0, "confined": True}
+    out = b""
+    try:
+        for dst, src in (c.get("links") or {}).items():
+            dst = fill(dst)
+            if not dst.startswith(tmp_real + os.sep):
+                raise ValueError("an executor link must be placed under {tmp}")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.symlink(str(src), dst)
+        cmd = [fill(a) for a in argv]
+        if not os.path.isabs(cmd[0]):
+            raise ValueError("a confined executor needs an absolute program path")
+        cmd, env = confine.wrap(cmd, work, writable=bool(c.get("writable", False)), network=c.get("network", False),
+                                tmp=tmp_real, tool_dirs=c.get("tool_dirs") or confine.python_tool_dirs(cmd[0]),
+                                read_only=c.get("read_only") or (), extra_mach=c.get("extra_mach") or (),
+                                env={k: fill(v) for k, v in (c.get("env") or {}).items()})
+        res = workspace.confined_run(cmd, env, str(work), timeout, (rundir / "brief.json").read_bytes())
+        out = res["out"]
+        info.update(returncode=res["exit"], timed_out=res["timed_out"], seconds=res["seconds"])
+        if ex.get("output_file") and not res["timed_out"]:
+            try:
+                answer = pathlib.Path(fill(ex["output_file"])).read_text(encoding="utf8", errors="replace").strip()
+            except OSError:
+                answer = ""
+            (rundir / "transcript.txt").write_bytes(out[-200_000:])
+            out = json.dumps({"result": answer or "the executor left no answer (exit %s)" % res["exit"]},
+                             ensure_ascii=False).encode("utf8")
+            if not answer:
+                info["returncode"] = info["returncode"] or 1
+    except confine.ConfinementUnavailable:
+        out, info["returncode"] = b"confinement is not available on this machine; the executor was not run", 126
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        out, info["returncode"] = ("the executor could not be started (%s)" % exc.__class__.__name__).encode(), 127
+    finally:
+        shutil.rmtree(str(tmp), ignore_errors=True)
+        if not cwd:
+            shutil.rmtree(str(work), ignore_errors=True)
+    (rundir / "stdout.txt").write_bytes(out)
+    (rundir / "stderr.txt").write_bytes(b"")
+    (rundir / "exit.json").write_text(json.dumps(info), encoding="utf8")
+    return info
 
 
 ANSWER_CUT = " [answer cut here to fit; the reviewer read all of it]"
