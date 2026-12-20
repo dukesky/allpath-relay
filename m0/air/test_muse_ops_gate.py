@@ -341,11 +341,27 @@ class RelayTests(unittest.TestCase):
             box = FakePopen()
             code, out, _ = self.main(original, ["--principal", "worker"], popen=box)   # worker's key
             self.assertEqual((code, box.calls), (1, []), original)
-            self.assertIn("worker-next, worker-report", out)
+            self.assertIn("worker-next, worker-report, note", out)
         for argv in (["--principal", "owner"], ["--principal", "worker", "--x"], ["worker"]):
             box = FakePopen()
             self.main("worker-next --executors claude", argv, popen=box)  # anything else is the assistant
             self.assertEqual(box.calls, [])
+
+    def test_worker_note_passes_its_text_through_and_only_for_the_worker(self):
+        self.install()
+        line = "note --project sidecar --source claude-code --session abc-123"
+        box = FakePopen()
+        code, _, _ = self.main(line, ["--principal", "worker"], b"last words", box)
+        self.assertEqual(code, 0)
+        argv, kw = box.calls[0]
+        self.assertEqual(argv[-4:], ["--principal", "worker", "--config", gate.RELAY_CONFIG])
+        self.assertEqual(kw["env"]["SSH_ORIGINAL_COMMAND"], line)
+        self.assertEqual(box.stdin, b"last words")
+        box = FakePopen()
+        code, out, _ = self.main(line, popen=box)                    # assistant's key
+        self.assertEqual((code, box.calls), (1, []))
+        self.assertTrue(out.startswith("not allowed"))
+        self.assertIn("relay:worker:note(%d chars)\texit=0" % len(line), pathlib.Path(gate.AUDIT).read_text())
 
     def test_refusals_before_anything_runs(self):
         box = FakePopen()
