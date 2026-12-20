@@ -102,7 +102,7 @@ edit tools and no shell. When it stops, the worker (`relay/workspace.py`), not t
 ## Run it
 
 ```bash
-cd m1 && python3 -m unittest discover -s tests      # 132 tests
+cd m1 && python3 -m unittest discover -s tests      # 147 tests
 ./demo.sh python3                                   # one round trip in a throwaway folder
 ```
 
@@ -110,7 +110,7 @@ cd m1 && python3 -m unittest discover -s tests      # 132 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 132 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 147 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
