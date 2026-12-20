@@ -19,7 +19,7 @@ from . import engine
 
 ALLOWED = {
     "muse": ("submit", "digest", "status", "inbox", "ack", "answer", "remember"),
-    "worker": ("worker-next", "worker-report"),
+    "worker": ("worker-next", "worker-report", "note"),
 }
 MAX_LINE = 6000
 
@@ -59,6 +59,11 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--task", required=True)
         s.add_argument("--lease", required=True)
         s.add_argument("--status", required=True)
+        s.add_argument("--session")
+    if "note" in allowed:
+        s = sub.add_parser("note", add_help=False)
+        s.add_argument("--project", required=True)
+        s.add_argument("--source", required=True)
         s.add_argument("--session")
     return ap
 
@@ -106,6 +111,9 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
         elif args.cmd == "worker-report":
             res = engine.worker_report(ctx, principal, args.task, args.lease, args.status,
                                        stdin_text[: engine.MAX_SUMMARY * 4], args.session)
+        elif args.cmd == "note":
+            res = engine.note(ctx, principal, args.project, args.source, args.session,
+                              stdin_text[: engine.MAX_NOTE * 4])
         else:  # pragma: no cover - argparse already rejects
             return {"ok": False, "error": "not allowed"}
         if auto and args.cmd in ("submit", "answer", "worker-report"):
@@ -115,13 +123,27 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
     return dict(ok=True, **res) if isinstance(res, dict) else {"ok": True, "result": res}
 
 
+STDIN_VERBS = ("worker-report", "note")
+
+
+def _wants_stdin(original: str) -> bool:
+    """Only the verbs that carry text on standard input read it."""
+    try:
+        argv = shlex.split(original or "")
+    except ValueError:
+        return False
+    if argv and argv[0] == "relay":
+        argv = argv[1:]
+    return bool(argv) and argv[0] in STDIN_VERBS
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--principal", required=True)
     ap.add_argument("--config", required=True)
     a = ap.parse_args()
     original = os.environ.get("SSH_ORIGINAL_COMMAND", "")
-    stdin_text = "" if sys.stdin.isatty() or "worker-report" not in original else sys.stdin.read(64000)
+    stdin_text = "" if sys.stdin.isatty() or not _wants_stdin(original) else sys.stdin.read(64000)
     reply = handle(a.principal, a.config, original, stdin_text)
     print(json.dumps(reply, ensure_ascii=False))
     return 0 if reply.get("ok") else 1

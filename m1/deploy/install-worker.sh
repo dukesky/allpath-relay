@@ -37,6 +37,7 @@ rm -rf "$ROOT/app/relay"
 cp -R "$HERE/../relay" "$ROOT/app/relay"
 find "$ROOT/app/relay" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp "$HERE/selftest_executor.py" "$ROOT/app/selftest_executor.py"
+cp "$HERE/claude-session-hook.py" "$ROOT/app/claude-session-hook.py"   # registered only if the owner adds it to settings
 cp "$CFG" "$ROOT/worker.json"
 chmod 600 "$ROOT/worker.json"
 

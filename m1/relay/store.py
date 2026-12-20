@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS flags (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mem_items (
   id TEXT PRIMARY KEY, type TEXT NOT NULL, scope TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL,
   body TEXT NOT NULL, keywords TEXT NOT NULL, effect TEXT NOT NULL, source TEXT NOT NULL, path TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, principal TEXT NOT NULL, project TEXT NOT NULL, source TEXT NOT NULL, session TEXT,
+  text TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(source, session));
+CREATE INDEX IF NOT EXISTS notes_by_time ON notes(updated_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, seg);
 """
 

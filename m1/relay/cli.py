@@ -25,6 +25,8 @@ def main(argv=None) -> int:
     sub.add_parser("pause"); sub.add_parser("resume")
     s = sub.add_parser("result"); s.add_argument("task_id"); s.add_argument("--text", required=True)
     sub.add_parser("verify-log")
+    s = sub.add_parser("notes", help="work done outside relay that workers noted")
+    s.add_argument("--days", type=float, default=7); s.add_argument("--limit", type=int, default=50)
     s = sub.add_parser("mem-add")
     s.add_argument("--type", required=True, choices=memory.TYPES); s.add_argument("--scope", default="global")
     s.add_argument("--title", required=True); s.add_argument("--body", required=True)
@@ -62,6 +64,8 @@ def main(argv=None) -> int:
         elif a.cmd == "verify-log":
             ok, n, bad = store.verify_chain(c)
             out = {"intact": ok, "events": n, "first_bad_seq": bad}
+        elif a.cmd == "notes":
+            out = {"notes": engine.notes(ctx, me, a.days, a.limit)}
         elif a.cmd == "mem-add":
             mid = memory.propose(c, ctx.vault, a.type, a.scope, a.title, a.body, source=a.source,
                                  keywords=[k.strip() for k in a.keywords.split(",") if k.strip()],
