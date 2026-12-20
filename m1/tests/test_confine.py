@@ -23,10 +23,10 @@ sys.path.insert(0, str(ROOT))
 from relay import confine  # noqa: E402
 
 PY = os.path.realpath(sys.executable)
-ON_MAC = sys.platform == "darwin" and confine.available()
+ON_MAC = sys.platform == "darwin" and confine.can_apply()
 
 
-@unittest.skipUnless(ON_MAC, "needs macOS with /usr/bin/sandbox-exec")
+@unittest.skipUnless(ON_MAC, "needs macOS with /usr/bin/sandbox-exec, and not to be inside a sandbox already")
 class ConfineTest(unittest.TestCase):
     def setUp(self):
         self.ws = tempfile.mkdtemp(prefix="confine-ws-")

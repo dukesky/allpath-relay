@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import test_relay as tr  # noqa: E402
-from relay import worker, workspace  # noqa: E402
+from relay import confine, worker, workspace  # noqa: E402
 
 PY = sys.executable
 
@@ -48,7 +48,7 @@ def snapshot(repo) -> dict:
             "HEAD": (git_dir / "HEAD").read_bytes()}
 
 
-class WriteModeTests(tr.Base):
+class WriteBase(tr.Base):
     _repo = tr.ExecutionTests._repo
     local_call = tr.ExecutionTests.local_call
 
@@ -62,6 +62,8 @@ class WriteModeTests(tr.Base):
         out = worker.run_once(wcfg, self.local_call(), rundir or pathlib.Path(self.tmp) / ("run-" + a["task_id"]))
         return a["task_id"], out, self.task(a["task_id"])
 
+
+class WriteModeTests(WriteBase):
     def test_changes_land_as_a_new_branch_on_top_of_the_base_and_nothing_else_moves(self):
         repo = self._repo()
         before = snapshot(repo)
@@ -211,3 +213,107 @@ class WriteModeTests(tr.Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REAL_PY = os.path.realpath(sys.executable)
+
+
+def check(code: str, **over) -> dict:
+    """A project check: a small program the worker runs, confined, in a clean copy of the new commit."""
+    return dict({"argv": [REAL_PY, "-I", "-c", code], "timeout_seconds": 30}, **over)
+
+
+@unittest.skipUnless(confine.can_apply(), "needs the macOS sandbox, and not to be inside one already")
+class CheckTests(WriteBase):
+    def checked(self, repo, code, argv=EDIT_ADD_DELETE, **over):
+        cfg = self.wcfg(repo, argv)
+        cfg["projects"]["sidecar"]["check"] = check(code, **over)
+        return cfg
+
+    def head(self, t):
+        return t["result_summary"].partition(workspace.CLAIM_HEADER)[0]
+
+    def test_a_passing_check_is_reported_as_observed_and_the_task_is_done(self):
+        repo = self._repo()
+        code = "import os,sys; sys.exit(0 if open('README.md').read() == 'tracked and edited\\n' and os.path.exists('new.txt') else 1)"
+        tid, out, t = self.run_task(self.checked(repo, code))
+        self.assertEqual((t["state"], out["checks"]), ("done", "passed"))
+        self.assertIn("checks: passed (exit 0", self.head(t))
+        self.assertIn("confined, no network", self.head(t))
+
+    def test_a_check_the_change_broke_fails_the_task_but_keeps_the_branch(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.checked(repo, "import os,sys; sys.exit(1 if os.path.exists('new.txt') else 0)"))
+        self.assertEqual((t["state"], out["checks"], out["branch"]), ("failed", "failed", "relay/" + tid))
+        self.assertIn("checks: FAILED (exit 1;", self.head(t))
+        self.assertIn("passes on the base commit", self.head(t))
+        self.assertTrue(git(repo, "rev-parse", "relay/" + tid).strip())
+
+    def test_a_check_that_already_failed_before_the_change_does_not_fail_the_task(self):
+        repo = self._repo()
+        tid, out, t = self.run_task(self.checked(repo, "import sys; sys.exit(3)"))
+        self.assertEqual((t["state"], out["checks"]), ("done", "failed-before"))
+        self.assertIn("also fails on the base commit", self.head(t))
+
+    def test_the_check_cannot_read_or_write_outside_its_copy_or_reach_the_network(self):
+        repo = self._repo()
+        outside = pathlib.Path(self.tmp) / "outside"
+        outside.mkdir()
+        (outside / "canary.txt").write_text("canary-5512", encoding="utf8")
+        code = ("import socket,sys\n"
+                "for step in ('read','write','net'):\n"
+                "    try:\n"
+                "        if step == 'read': print(open(%r).read())\n"
+                "        if step == 'write': open(%r,'w').write('x')\n"
+                "        if step == 'net': socket.create_connection(('127.0.0.1', %%d), timeout=2); print('connected')\n"
+                "    except Exception as exc: print(step, 'blocked', type(exc).__name__)\n"
+                % (str(outside / "canary.txt"), str(outside / "written.txt")))
+        import socket
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        self.addCleanup(srv.close)
+        rundir = pathlib.Path(self.tmp) / "run-check"
+        tid, out, t = self.run_task(self.checked(repo, code % srv.getsockname()[1]), rundir=rundir)
+        log = (rundir / "check-output.txt").read_text(encoding="utf8")
+        self.assertEqual(out["checks"], "passed")
+        self.assertNotIn("canary-5512", log + t["result_summary"])
+        self.assertNotIn("connected", log)
+        self.assertEqual([line.split()[:2] for line in log.splitlines()[:3]],
+                         [["read", "blocked"], ["write", "blocked"], ["net", "blocked"]])
+        self.assertFalse((outside / "written.txt").exists())
+
+    def test_the_check_sees_the_new_commit_and_not_what_the_executor_left_lying_around(self):
+        repo = self._repo()
+        litter = executor("open('README.md','w').write('edited\\n')\nos.symlink('/etc/hosts', 'sneaky-link')")
+        tid, out, t = self.run_task(self.checked(repo, "import os,sys; sys.exit(1 if os.path.lexists('sneaky-link') else 0)",
+                                                 argv=litter))
+        self.assertEqual(out["checks"], "passed")
+
+    def test_a_check_that_hangs_is_stopped_and_counts_as_failed(self):
+        repo = self._repo()
+        code = "import os,time; time.sleep(0 if not os.path.exists('new.txt') else 60)"
+        tid, out, t = self.run_task(self.checked(repo, code, timeout_seconds=2))
+        self.assertEqual((t["state"], out["checks"]), ("failed", "failed"))
+        self.assertIn("timed out after 2s", self.head(t))
+
+    def test_without_confinement_the_check_is_not_run_at_all(self):
+        repo = self._repo()
+        marker = pathlib.Path(self.tmp) / "ran-unconfined"
+        from relay import confine
+        real = confine.available
+        confine.available = lambda: False
+        self.addCleanup(setattr, confine, "available", real)
+        tid, out, t = self.run_task(self.checked(repo, "open(%r,'w').write('x')" % str(marker)))
+        self.assertEqual((t["state"], out["checks"]), ("done", "not-run"))
+        self.assertIn("checks: not run", self.head(t))
+        self.assertFalse(marker.exists())
+
+    def test_a_check_runs_in_the_subfolder_it_names_and_cannot_name_one_outside(self):
+        repo = self._repo()
+        edit = executor("open('README.md','w').write('edited\\n')")
+        code = "import os,sys; sys.exit(0 if os.path.exists('a.py') and os.path.basename(os.getcwd()) == 'src' else 1)"
+        tid, out, t = self.run_task(self.checked(repo, code, argv=edit, cwd="src"))
+        self.assertEqual(out["checks"], "passed")
+        tid, out, t = self.run_task(self.checked(repo, "print(1)", argv=edit, cwd="../.."), text="sidecar: again")
+        self.assertEqual(out["checks"], "not-run")

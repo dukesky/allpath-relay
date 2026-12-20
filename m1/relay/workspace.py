@@ -13,8 +13,13 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import signal
 import stat
 import subprocess
+import time
+
+from . import confine
 
 MEDIA = {"png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "psd", "mp4", "mov", "webm", "mp3", "wav", "ogg", "zip",
          "gz", "tar", "7z", "pdf", "ttf", "otf", "woff", "woff2", "bin", "pt", "onnx", "parquet", "npy", "npz"}
@@ -273,9 +278,74 @@ def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, r
     return {"commit": commit, "shortstat": stat_line or "no line changes"}
 
 
-def run_confined_checks(repo: str, commit: str) -> str:
-    """The place for a later step: a check command run confined against the new commit. Nothing runs today."""
-    return "none run"
+def _run_check(repo: str, rev: str, spec: dict, rundir: pathlib.Path, name: str, max_file: int) -> dict:
+    """One confined run of the check in a clean copy of rev. Output goes to <rundir>/<name>-output.txt."""
+    copy, tmp = rundir / name, rundir / (name + "-tmp")
+    try:
+        if not export_tree(repo, copy, max_file, rev=rev):
+            return {"ran": False, "why": "could not copy the commit"}
+        sub = pathlib.PurePosixPath(spec.get("cwd") or ".")
+        cwd = copy.joinpath(*sub.parts)
+        if sub.is_absolute() or ".." in sub.parts or not cwd.is_dir():
+            return {"ran": False, "why": "the check's folder is not inside the project"}
+        argv = [str(a) for a in spec["argv"]]
+        tmp.mkdir(parents=True, exist_ok=True)
+        tools = spec.get("tool_dirs") or confine.python_tool_dirs(argv[0])
+        timeout = int(spec.get("timeout_seconds", 300))
+        argv, env = confine.wrap(argv, copy, tool_dirs=tools, network=False, tmp=str(tmp))
+        started = time.time()
+        proc = subprocess.Popen(argv, env=env, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, start_new_session=True)
+        timed_out = False
+        try:
+            out, _ = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            try:  # whatever the check started dies with it
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        if timed_out:
+            out, _ = proc.communicate()
+        (rundir / (name + "-output.txt")).write_bytes(out[-200_000:])
+        return {"ran": True, "exit": proc.returncode, "timed_out": timed_out, "timeout": timeout,
+                "seconds": round(time.time() - started, 1)}
+    except (confine.ConfinementUnavailable, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as exc:
+        return {"ran": False, "why": "confinement is not available on this machine"
+                if isinstance(exc, confine.ConfinementUnavailable) else "the check could not be started (%s)"
+                % exc.__class__.__name__}
+    finally:
+        shutil.rmtree(str(copy), ignore_errors=True)
+        shutil.rmtree(str(tmp), ignore_errors=True)
+
+
+def run_confined_checks(repo: str, base: str, commit: str, spec, rundir: pathlib.Path, max_file: int = MAX_FILE) -> dict:
+    """Runs the project's check command against the new commit: in a clean copy of that commit (not the
+    executor's copy), inside the sandbox of relay.confine, with no network and nothing readable or writable
+    outside the copy. Never runs unconfined. If it fails, the same check is run on the base commit, to tell a
+    failure the change caused from one that was already there.
+
+    Returns {"state": "none" | "not-run" | "passed" | "failed" | "failed-before", "line": text for the report}.
+    """
+    if not spec:
+        return {"state": "none", "line": "none run"}
+    if not isinstance(spec, dict) or not spec.get("argv") or not os.path.isabs(str(spec["argv"][0])):
+        return {"state": "not-run", "line": "not run (the check needs an absolute program path)"}
+    new = _run_check(repo, commit, spec, rundir, "check", max_file)
+    if not new["ran"]:
+        return {"state": "not-run", "line": "not run (%s)" % new["why"]}
+    how = "timed out after %ds" % new["timeout"] if new["timed_out"] else "exit %s" % new["exit"]
+    where = "confined, no network, %.1fs" % new["seconds"]
+    if new["exit"] == 0 and not new["timed_out"]:
+        return {"state": "passed", "line": "passed (%s; %s)" % (how, where)}
+    old = _run_check(repo, base, spec, rundir, "check-base", max_file)
+    if old["ran"] and old["exit"] == 0 and not old["timed_out"]:
+        return {"state": "failed", "line": "FAILED (%s; %s); the same check passes on the base commit" % (how, where)}
+    if old["ran"]:
+        return {"state": "failed-before", "line": "FAILED (%s; %s); it also fails on the base commit, so this change "
+                "did not cause it" % (how, where)}
+    return {"state": "failed", "line": "FAILED (%s; %s); the base commit could not be checked" % (how, where)}
 
 
 def _listing(items: list, limit: int = 8) -> str:

@@ -89,6 +89,19 @@ def available() -> bool:
     return sys.platform == "darwin" and os.access(SANDBOX, os.X_OK)
 
 
+def can_apply() -> bool:
+    """Whether a sandbox can be applied from here. False inside another sandbox (macOS allows no nesting), which
+    is how tests that need one know to skip when the suite itself is being run confined."""
+    if not available():
+        return False
+    import subprocess
+    try:
+        return subprocess.run([SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def python_tool_dirs(executable=None) -> list:
     """The folder a Python interpreter needs: its installation prefix (a framework version folder on macOS)."""
     exe = os.path.realpath(executable or sys.executable)

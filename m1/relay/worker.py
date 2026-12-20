@@ -22,6 +22,12 @@ works out what changed and makes it the new local branch relay/<task id> on top 
 touching the checkout's files, index, HEAD or current branch, and without running anything from the repository
 (see relay.workspace). Optional limits: "max_changed_files" (200), "max_changed_bytes" (5 MB), "max_file_bytes".
 
+A project may name a check:  "projects": {"sidecar": {"repo": "...", "check": {"argv": ["/abs/python3", "-m",
+"unittest"], "cwd": "sub/folder", "timeout_seconds": 300, "tool_dirs": ["/abs/install/prefix"]}}}. After a write
+task makes a branch, the worker runs it against the new commit in a clean copy, inside the macOS sandbox with no
+network and no access outside the copy (relay.confine), and never unconfined. A check that fails with the change
+but passes on the base commit fails the task; the branch is kept either way.
+
 Started by a scheduler (--scheduled), the worker also needs in worker.json:
   "state_dir": "/path/it/owns",     # holds the day's count, a lock, and the latest run folders
   "max_runs_per_day": 30,           # required: after this many tasks in a local day it leaves tasks waiting
@@ -113,7 +119,7 @@ def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo
     """
     tid = brief["task_id"]
     out = {"did": "ran", "task": tid, "ok": False, "reported": False, "rundir": str(rundir), "view": "write",
-           "branch": None, "modified": 0, "added": 0, "deleted": 0, "refused": 0}
+           "branch": None, "modified": 0, "added": 0, "deleted": 0, "refused": 0, "checks": "none"}
     facts = {"project": brief.get("project"), "branch": None, "checks": "none run"}
 
     def report(ok: bool, text: str, session_ref=None) -> dict:
@@ -167,13 +173,16 @@ def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo
             try:
                 made = workspace.make_branch(repo, base, branch, changes, manifest["files"], rundir, message)
                 facts.update(branch=branch, commit=made["commit"], shortstat=made["shortstat"])
-                # A later step runs a confined check command against the new commit here; nothing runs today.
-                facts["checks"] = workspace.run_confined_checks(repo, made["commit"])
+                spec = (cfg.get("projects", {}).get(brief.get("project")) or {}).get("check")
+                checked = workspace.run_confined_checks(repo, base, made["commit"], spec, rundir, max_file)
+                facts["checks"], out["checks"] = checked["line"], checked["state"]
+                if checked["state"] == "failed":
+                    facts["problem_after"] = "the project's check fails with this change"
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 facts["problem"] = "could not make the branch: %s" % exc
     out["branch"] = facts["branch"]
     text = "%s\n%s\n%s" % (workspace.observed_block(facts), workspace.CLAIM_HEADER, summary)
-    return report(ok and not facts.get("problem"), text, session_ref)
+    return report(ok and not facts.get("problem") and not facts.get("problem_after"), text, session_ref)
 
 
 def run_guarded(cfg: dict, call, today=None) -> dict:

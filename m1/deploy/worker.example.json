@@ -90,7 +90,23 @@
   },
   "projects": {
     "relay": {
-      "repo": "<path to a checkout whose committed files the agent may read>"
+      "repo": "<path to a checkout whose committed files the agent may read>",
+      "check": {
+        "argv": [
+          "<absolute path of the real python3, not the /usr/bin shim>",
+          "-m",
+          "unittest",
+          "discover",
+          "-s",
+          "tests"
+        ],
+        "cwd": ".",
+        "timeout_seconds": 300,
+        "tool_dirs": [
+          "<that python's install prefix>",
+          "<folder that holds bin/git, if the tests use git>"
+        ]
+      }
     }
   }
 }
