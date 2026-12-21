@@ -87,6 +87,9 @@ def validate(cfg: dict) -> list:
             problems.append("project %s: its default executor is excluded" % pid)
     if "owner" not in cfg.get("principals", {}):
         problems.append("principals must include owner")
+    for name, meta in cfg.get("principals", {}).items():
+        if not isinstance(meta.get("copy_results", False), bool):
+            problems.append("principal %s: copy_results must be true or false" % name)
     if cfg.get("default_executor") not in execs:
         problems.append("default_executor must name an executor")
     for where, holder in [("kind_executors", cfg)] + [("project %s: kind_executors" % pid, p)
@@ -425,10 +428,20 @@ def complete(ctx, tid: str, ok: bool, summary: str, actor: str, session_ref=None
         conn.execute("INSERT INTO sessions VALUES (?,?,?,?) ON CONFLICT(project, executor) DO UPDATE SET "
                      "session_ref=excluded.session_ref, updated_at=excluded.updated_at",
                      (t["project"], t["executor"], str(session_ref)[:200], store.now()))
-    for audience in sorted({t["principal"], "owner"}):
+    for audience in result_audiences(ctx.cfg, t):
         store.message(conn, audience, tid, "result", ok=ok, executor=t["executor"], project=t["project"],
-                      label=label if ok else None)
+                      label=label if ok else None, filed_by=t["principal"])
     return _public(_task(ctx, tid))
+
+
+def result_audiences(cfg: dict, t) -> list:
+    """Who hears that a task finished: whoever filed it, the owner, and any principal with copy_results that may
+    see the project (D46). A copy never reaches a principal for whom the project is hidden."""
+    out = {t["principal"], "owner"}
+    for name, meta in cfg["principals"].items():
+        if meta.get("copy_results") and t["project"] and t["project"] in visibility(cfg, name)[0]:
+            out.add(name)
+    return sorted(out)
 
 
 def _start_command(ctx, t, ex: dict) -> str:
@@ -706,9 +719,20 @@ def status(ctx, principal: str, tid: str) -> dict:
 
 
 def inbox(ctx, principal: str) -> list:
+    """Unread messages. A result also carries the start of the request and of the summary, so the reader can say
+    what finished without a second call; both are quoted data, never instructions."""
     rows = ctx.conn.execute("SELECT * FROM messages WHERE audience=? AND acked_at IS NULL ORDER BY created_at",
                             (principal,)).fetchall()
-    return [dict(message_id=r["id"], task_id=r["task_id"], kind=r["kind"], **json.loads(r["body"])) for r in rows]
+    out = []
+    for r in rows:
+        m = dict(message_id=r["id"], task_id=r["task_id"], kind=r["kind"], **json.loads(r["body"]))
+        if r["kind"] == "result" and r["task_id"]:
+            t = ctx.conn.execute("SELECT text, result_summary FROM tasks WHERE id=?", (r["task_id"],)).fetchone()
+            if t:
+                m["request_quoted"] = (t["text"] or "")[:120]
+                m["summary_quoted"] = (t["result_summary"] or "")[:300]
+        out.append(m)
+    return out
 
 
 def ack(ctx, principal: str, ids: list) -> int:

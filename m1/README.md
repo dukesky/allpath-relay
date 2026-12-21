@@ -124,7 +124,7 @@ cd m1 && python3 -m unittest discover -s tests      # 231 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 252 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 260 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
@@ -134,6 +134,7 @@ cd m1 && python3 -m unittest discover -s tests      # 231 tests
 | Starting Codex from the worker as an executor | For research: inside the sandbox (`confine` and `output_file` on a read-only executor), port 443 only, with its web search; the brief on standard input, the answer read from a file. Research answers are not cross-reviewed |
 | ChatGPT chats | Cannot be started or read by any program. Research goes to Codex on the same subscription instead. A project may live in ChatGPT (`home: chatgpt`): it is routable, its questions are answered from relay's memory alone, its changes become a `chatgpt` hand-off, and `excluded_executors` keeps it from the write executor. `tools/sync_chatgpt.py` keeps relay up to date from an inventory of the owner's ChatGPT (project names and memory-summary sections, read with his consent): new names become such projects, changed sections become confirmed facts that replace the old ones, work material is screened by a private pattern list and amounts are dropped, and a read that lost most projects is refused. A desktop-app scheduled task on the owner's laptop runs it weekly (Sundays 09:00): a read-only pass over ChatGPT in his browser, a dry run, then apply; it stops before applying on a refused plan, an unscreened work project or credential-like text. It runs only while that app is open and the laptop awake |
 | Listing projects | `projects` (assistant and owner): the visible projects with title, aliases and home |
+| Hearing about results | Whoever filed a task and the owner get a `result` message; a principal with `copy_results: true` also gets one for every task in a project it can see (`filed_by` says who filed it). Inbox entries carry the start of the request and of the summary as quoted data. Still pull only: the assistant reads its inbox when the owner talks to it |
 | Result quality | `reported`: the executor's own claim. `reviewed`: a second agent read the change or the answer and raised no concerns (an opinion, not a test). `verified` is not produced yet. A check's result is stated separately, as the worker's observation |
 | Starting Codex as the second reader | Done for write tasks and, with `review_by` on a read-only executor, for answers: `relay/review.py`, confined and read-only. Not an executor |
 | Model-based triage | Not wired in. Routing is deterministic only |
