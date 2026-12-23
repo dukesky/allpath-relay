@@ -309,12 +309,16 @@ def run_write(cfg: dict, call, brief: dict, ex: dict, rundir: pathlib.Path, repo
     max_rounds = max(1, int(ex.get("max_rounds", 1)))
     budget = float(ex.get("rounds_budget_seconds", timeout * max_rounds))
     tree, manifest = rundir / "tree", {}
-    base = workspace.resolve_base(repo)
-    if not base or not export_tree(repo, tree, max_file, rev=base, manifest=manifest):
+    base = parent = workspace.resolve_base(repo)
+    earlier = (brief.get("redo") or {}).get("earlier_tasks")
+    if base and earlier:
+        base, parent, found = workspace.continue_from(repo, base, earlier)
+        facts["continues"] = found or "nothing (no earlier attempt's branch is here)"
+    if not base or not export_tree(repo, tree, max_file, rev=parent, manifest=manifest):
         shutil.rmtree(str(tree), ignore_errors=True)
         return report(False, "worker could not prepare the project's files")
     facts["base"] = base
-    began, n, rdir, parent, feedback = time.time(), 0, rundir, base, []
+    began, n, rdir, feedback = time.time(), 0, rundir, []
     round_problem, stopped, lines = None, None, []
     while True:
         n += 1
@@ -423,8 +427,12 @@ def _write_round(cfg, brief, ex, rdir, repo, base, parent, branch, tree, manifes
                                                                 parent))
             try:
                 if n == 1:
-                    made = workspace.make_branch(repo, base, branch, changes, manifest["files"], rdir, message)
+                    made = workspace.make_branch(repo, base, branch, changes, manifest["files"], rdir, message,
+                                                 parent)
                     facts.update(branch=branch)
+                    if parent != base:  # a redo: describe the whole change since the base, as check and review do
+                        facts["changes"] = dict(workspace.changed_paths(repo, base, made["commit"]),
+                                                refused=changes["refused"])
                 else:
                     try:
                         made = workspace.advance_branch(repo, base, parent, branch, changes, manifest["files"], rdir,

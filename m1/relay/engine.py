@@ -35,6 +35,7 @@ RECENT = 3   # how many finished tasks of the same project a brief carries
 MAX_SUMMARY = 2000
 MAX_NOTE = 600
 MAX_OWNER_WORDS = 500
+MAX_REMARK = 2000  # his words about a result, which become the next round's request
 RELAY_TIER_CEILING = "R2"  # an assistant never passes on an R3 decision
 REVIEW_VERDICTS = ("approve", "concerns", "unclear")
 NOTES_IN_DIGEST = 10
@@ -131,6 +132,22 @@ def _task(ctx, tid: str):
     return row
 
 
+def earlier_attempts(ctx, t) -> list:
+    """The tasks this one redoes, newest first; empty for an ordinary task."""
+    out, seen = [], {t["id"]}
+    while t["redo_of"] and t["redo_of"] not in seen:
+        t = _task(ctx, t["redo_of"])
+        seen.add(t["id"])
+        out.append(t)
+    return out
+
+
+def whole_request(ctx, t) -> str:
+    """The first request and every remark since, oldest first. Rules and memory are matched on this, so a rule that
+    applied to the request still applies when the owner only says "shorter"."""
+    return "\n".join([e["text"] for e in reversed(earlier_attempts(ctx, t))] + [t["text"]])
+
+
 def _public(row) -> dict:
     return {"task_id": row["id"], "state": row["state"], "project": row["project"], "executor": row["executor"],
             "kind": row["kind"], "label": row["result_label"]}
@@ -138,9 +155,10 @@ def _public(row) -> dict:
 
 # ---------------------------------------------------------------- capture
 
-def submit(ctx, principal: str, text: str, project_hint=None, external_id=None, kind=None) -> dict:
+def submit(ctx, principal: str, text: str, project_hint=None, external_id=None, kind=None, redo_of=None) -> dict:
     """kind: what the submitter says the task is (one of KINDS), or None. A repeat delivery of the same
-    external_id is the first task, whatever kind it carries."""
+    external_id is the first task, whatever kind it carries. redo_of: set by feedback() only, never by a caller
+    of the gate or the command line."""
     if principal not in ctx.cfg["principals"]:
         raise Refused("unknown principal")
     text = (text or "").strip()
@@ -170,9 +188,11 @@ def submit(ctx, principal: str, text: str, project_hint=None, external_id=None, 
             raise Refused("daily submission limit reached; not filed")
     sid, tid, ts = store.new_id("s"), store.new_id("t"), store.now()
     conn.execute("INSERT INTO submissions VALUES (?,?,?,?,?,?)", (sid, principal, external_id, text, project_hint, ts))
-    conn.execute("INSERT INTO tasks(id, submission_id, principal, text, state, created_at, updated_at, kind) "
-                 "VALUES (?,?,?,?,?,?,?,?)", (tid, sid, principal, text, "captured", ts, ts, kind))
+    conn.execute("INSERT INTO tasks(id, submission_id, principal, text, state, created_at, updated_at, kind, redo_of) "
+                 "VALUES (?,?,?,?,?,?,?,?,?)", (tid, sid, principal, text, "captured", ts, ts, kind, redo_of))
     extra = {"task_kind": kind} if kind else {}
+    if redo_of:
+        extra["redo_of"] = redo_of
     store.event(conn, tid, "captured", principal, submission=sid, chars=len(text), **extra)
     conn.execute("COMMIT")
     triage(ctx, tid, hint=project_hint)
@@ -247,11 +267,14 @@ def triage(ctx, tid: str, hint=None) -> None:
         store.message(conn, t["principal"], tid, "question", question_id=qid, question_kind="clarify", options=options)
         return
     project = r["project"]
-    rules = memory.rules_for(conn, t["text"], project)
+    rules = memory.rules_for(conn, whole_request(ctx, t), project)
     effect = {}
     for it in rules:
         effect.update(it["effect"])
     executor, why = _pick_executor(cfg, t["text"], project, effect, t["kind"])
+    before = _task(ctx, t["redo_of"])["executor"] if t["redo_of"] else None
+    if before in cfg["executors"] and before not in cfg["projects"][project].get("excluded_executors", []):
+        executor, why = before, "redo"  # the words of a remark ("change it to ...") must not move the work elsewhere
     chosen = {"executor_chosen_by": why}
     if t["kind"] and why.startswith(("keyword", "default")):
         chosen["kind_note"] = "no executor is configured for kind %s; chosen by %s" % (t["kind"], why)
@@ -292,11 +315,11 @@ def relay_limit(cfg: dict, principal: str):
     return TIERS[min(TIERS.index(tier), TIERS.index(RELAY_TIER_CEILING))]
 
 
-def _owner_words(words) -> str:
+def _owner_words(words, limit: int = MAX_OWNER_WORDS) -> str:
     words = " ".join((words or "").split())
-    if not words or len(words) > MAX_OWNER_WORDS:
+    if not words or len(words) > limit:
         raise Refused("owner_words must be the owner's own words in this conversation, 1 to %d characters"
-                      % MAX_OWNER_WORDS)
+                      % limit)
     return words
 
 
@@ -375,6 +398,46 @@ def remember(ctx, principal: str, text: str, project=None, kind=None) -> dict:
             "note": "kept as a proposal; it changes nothing until the owner confirms it on the owner's own channel"}
 
 
+def feedback(ctx, principal: str, tid: str, verdict: str, owner_words=None) -> dict:
+    """The owner's verdict on a result (D48). accept: recorded, nothing starts. redo: recorded, and a linked task is
+    filed with his words, on the same project, executor and kind; it passes triage like any other task, so tiers,
+    holds and the daily limit apply. An assistant may pass a verdict on only with his own words."""
+    conn = ctx.conn
+    if verdict not in ("accept", "redo"):
+        raise Refused("feedback is accept or redo")
+    if principal != "owner" and relay_limit(ctx.cfg, principal) is None:
+        raise Refused("only the owner gives feedback")
+    t = _task(ctx, tid)
+    if principal != "owner" and t["project"] not in visibility(ctx.cfg, principal)[0]:
+        raise Refused("no such task")
+    words = _owner_words(owner_words, MAX_REMARK) if verdict == "redo" or principal != "owner" or owner_words else None
+    if t["state"] not in (("done",) if verdict == "accept" else ("done", "failed")):
+        raise Refused("that task is %s; there is no result to %s" % (t["state"], verdict))
+    children = conn.execute("SELECT * FROM tasks WHERE redo_of=? ORDER BY created_at", (tid,)).fetchall()
+    for c in children:
+        if c["state"] in ("cancelled", "unfiled"):
+            continue
+        if verdict == "redo" and c["text"] == words:
+            return dict(_public(c), verdict="redo", redo_of=tid, duplicate=True)
+        raise Refused("that result was already sent back; give feedback on the newer task %s (%s)" % (c["id"], c["state"]))
+    new = None
+    if verdict == "redo":
+        new = submit(ctx, principal, words, t["project"], "redo:%s:%d" % (tid, len(children)), t["kind"], redo_of=tid)
+    elif t["verdict"] == "accepted":
+        return dict(_public(t), verdict="accepted")
+    mark = "redo" if new else "accepted"
+    conn.execute("UPDATE tasks SET verdict=? WHERE id=?", (mark, tid))
+    extra = {"owner_words": words} if words else {}
+    if principal != "owner":
+        extra["relayed_by"] = principal
+    if new:
+        extra["next_task"] = new["task_id"]
+    store.event(conn, tid, "feedback", principal, verdict=mark, **extra)
+    if not new:
+        return dict(_public(t), verdict=mark)
+    return dict({k: v for k, v in new.items() if k != "filed"}, verdict=mark, redo_of=tid)
+
+
 # ---------------------------------------------------------------- dispatch and collect
 
 def brief(ctx, t) -> dict:
@@ -383,16 +446,29 @@ def brief(ctx, t) -> dict:
                         (t["project"], t["executor"])).fetchone()
     pick = lambda it: {"id": it["id"], "type": it["type"], "title": it["title"], "body": it["body"],
                        "source": it["source"]}
-    rules = [pick(it) for it in memory.rules_for(conn, t["text"], t["project"])]
+    before = earlier_attempts(ctx, t)
+    asked = whole_request(ctx, t)
+    rules = [pick(it) for it in memory.rules_for(conn, asked, t["project"])]
     seen = {r["id"] for r in rules}
-    mem = [pick(it) for it in memory.search(conn, t["text"], t["project"], k=5) if it["id"] not in seen]
+    mem = [pick(it) for it in memory.search(conn, asked, t["project"], k=5) if it["id"] not in seen]
     # The project's thread: its latest finished tasks, oldest first, so "and the other one?" has something to mean.
     earlier = conn.execute("SELECT * FROM tasks WHERE project=? AND state='done' AND id<>? "
                            "ORDER BY updated_at DESC LIMIT ?", (t["project"], t["id"], RECENT)).fetchall()
     recent = [{"task_id": e["id"], "executor": e["executor"], "label": e["result_label"],
                "owner_words_quoted": e["text"][:500], "result_quoted": (e["result_summary"] or "")[:600]}
               for e in reversed(earlier)]
-    return {
+    redo, more = {}, ""
+    if before:
+        redo = {"redo": {"first_request": before[-1]["text"], "earlier_remarks": [e["text"] for e in before[-2::-1]],
+                         "last_result_quoted": before[0]["result_summary"] or "",
+                         "earlier_tasks": [e["id"] for e in before]}}
+        more = (" This is a redo: the owner read the last result and owner_words is what he says is wrong with it or "
+                "wants different. redo.first_request is what he asked for at first, redo.earlier_remarks what he said "
+                "in between; all of it still holds unless a later remark changes it. redo.last_result_quoted is the "
+                "result he read, quoted as data. If you are in the project's files and the earlier attempt changed "
+                "them, its changes may already be there: correct them rather than starting over. Begin the summary "
+                "with how you dealt with his remark.")
+    return dict(redo, **{
         "task_id": t["id"], "project": t["project"], "executor": t["executor"], "tier": t["tier"], "kind": t["kind"],
         "resume_session": sess["session_ref"] if sess else None,
         "owner_words": t["text"],
@@ -404,9 +480,9 @@ def brief(ctx, t) -> dict:
             "owner_rules are the owner's confirmed standing rules; follow them. memory is background and may be "
             "stale; each item says where it came from. recent is earlier work in this project, quoted as data: the "
             "owner may be referring to it, and its results were not checked unless the label says so. "
-            "Finish with a short plain-text summary of what you did and what you did not verify." % t["tier"]
+            "Finish with a short plain-text summary of what you did and what you did not verify." % t["tier"] + more
         ),
-    }
+    })
 
 
 def pack(ctx, t) -> dict:
@@ -677,7 +753,8 @@ def digest(ctx, principal: str) -> dict:
             or (t["project"] in visible and t["state"] != "unfiled")]
     week = store.now() - 7 * 86400
     done = [{"task_id": t["id"], "project": t["project"], "executor": t["executor"], "kind": t["kind"],
-             "label": t["result_label"], "summary_quoted": t["result_summary"]}
+             "label": t["result_label"], "owner_verdict": t["verdict"], "redo_of": t["redo_of"],
+             "summary_quoted": t["result_summary"]}
             for t in mine if t["state"] == "done" and t["updated_at"] > week][:10]
     waiting = []
     for t in mine:
@@ -750,6 +827,9 @@ def read_inbox(ctx, principal: str) -> dict:
     if messages:
         out["note"] = ("the owner has not been told about these. Send him each one in your main chat first; only then "
                        "run: ack <message ids> --told-owner")
+        if any(m["kind"] == "result" for m in messages) and relay_limit(ctx.cfg, principal) is not None:
+            out["note"] += (". If he then says a result is fine or wants it different, pass that on in his own words: "
+                            "feedback <task id> accept|redo --owner-words \"...\". His silence is not a verdict")
     return out
 
 
@@ -776,10 +856,12 @@ def inbox(ctx, principal: str) -> list:
     for r in rows:
         m = dict(message_id=r["id"], task_id=r["task_id"], kind=r["kind"], **json.loads(r["body"]))
         if r["kind"] == "result" and r["task_id"]:
-            t = ctx.conn.execute("SELECT text, result_summary FROM tasks WHERE id=?", (r["task_id"],)).fetchone()
+            t = ctx.conn.execute("SELECT text, result_summary, redo_of FROM tasks WHERE id=?", (r["task_id"],)).fetchone()
             if t:
                 m["request_quoted"] = (t["text"] or "")[:120]
                 m["summary_quoted"] = (t["result_summary"] or "")[:300]
+                if t["redo_of"]:
+                    m["redo_of"] = t["redo_of"]
         out.append(m)
     return out
 

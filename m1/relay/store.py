@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   project TEXT, basis TEXT, executor TEXT, tier TEXT, state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, lease_id TEXT, lease_until REAL, session_ref TEXT,
   result_label TEXT, result_summary TEXT, rules_applied TEXT NOT NULL DEFAULT '[]',
-  created_at REAL NOT NULL, updated_at REAL NOT NULL, kind TEXT);
+  created_at REAL NOT NULL, updated_at REAL NOT NULL, kind TEXT, redo_of TEXT, verdict TEXT);
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, task_id TEXT, kind TEXT NOT NULL,
   actor TEXT NOT NULL, data TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
@@ -45,7 +45,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, seg);
 
 # Columns added after a ledger may already exist: CREATE TABLE IF NOT EXISTS leaves an old table as it is, so
 # connect() adds each missing one in place. Only nullable columns with no default, so old rows stay as they were.
-ADDED_COLUMNS = (("tasks", "kind", "TEXT"),)
+ADDED_COLUMNS = (("tasks", "kind", "TEXT"), ("tasks", "redo_of", "TEXT"), ("tasks", "verdict", "TEXT"))
 
 GENESIS = "0" * 64
 

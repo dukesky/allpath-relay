@@ -23,6 +23,8 @@ def main(argv=None) -> int:
     sub.add_parser("inbox")
     s = sub.add_parser("ack"); s.add_argument("ids", nargs="+")
     s = sub.add_parser("answer"); s.add_argument("question_id"); s.add_argument("value")
+    s = sub.add_parser("feedback", help="accept a result, or say what is wrong and start another round")
+    s.add_argument("task_id"); s.add_argument("verdict", choices=("accept", "redo")); s.add_argument("--text")
     sub.add_parser("tick")
     sub.add_parser("pause"); sub.add_parser("resume")
     s = sub.add_parser("result"); s.add_argument("task_id"); s.add_argument("--text", required=True)
@@ -59,6 +61,8 @@ def main(argv=None) -> int:
             out = {"acked": engine.ack(ctx, me, a.ids)}
         elif a.cmd == "answer":
             out = engine.answer(ctx, me, a.question_id, a.value)
+        elif a.cmd == "feedback":
+            out = engine.feedback(ctx, me, a.task_id, a.verdict, a.text)
         elif a.cmd == "tick":
             out = engine.tick(ctx)
         elif a.cmd in ("pause", "resume"):

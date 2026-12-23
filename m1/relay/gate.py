@@ -18,7 +18,8 @@ import sys
 from . import engine
 
 ALLOWED = {
-    "muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
+    "muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide",
+             "feedback"),
     "worker": ("worker-next", "worker-report", "note"),
 }
 MAX_LINE = 6000
@@ -55,6 +56,11 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s = sub.add_parser("mem-decide", add_help=False)
         s.add_argument("memory_id")
         s.add_argument("decision")
+        s.add_argument("--owner-words", required=True)
+    if "feedback" in allowed:
+        s = sub.add_parser("feedback", add_help=False)
+        s.add_argument("task_id")
+        s.add_argument("verdict")
         s.add_argument("--owner-words", required=True)
     if "remember" in allowed:
         s = sub.add_parser("remember", add_help=False)
@@ -119,6 +125,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = engine.answer(ctx, principal, args.question_id, args.value, args.owner_words)
         elif args.cmd == "mem-decide":
             res = engine.mem_decide(ctx, principal, args.memory_id, args.decision, args.owner_words)
+        elif args.cmd == "feedback":
+            res = engine.feedback(ctx, principal, args.task_id, args.verdict, args.owner_words)
         elif args.cmd == "remember":
             res = engine.remember(ctx, principal, args.text, args.project, args.kind)
         elif args.cmd == "worker-next":
@@ -132,7 +140,7 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
                               stdin_text[: engine.MAX_NOTE * 4])
         else:  # pragma: no cover - argparse already rejects
             return {"ok": False, "error": "not allowed"}
-        if auto and args.cmd in ("submit", "answer", "worker-report"):
+        if auto and args.cmd in ("submit", "answer", "feedback", "worker-report"):
             engine.tick(ctx)  # so a hand-off card or a requeue shows up in the very next digest
     except engine.Refused as exc:
         return {"ok": False, "error": str(exc)}

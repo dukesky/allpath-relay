@@ -65,7 +65,7 @@ Principles the design ended up with, most of them after two independent reviews 
 | [`research/notes/`](research/notes/) | Seven research notes with references; each claim marked as fact, inference, assumption or to-verify | Written |
 | [`research/reviews/design-review.md`](research/reviews/design-review.md) | An independent adversarial review of the first draft. Verdict: do not approve as written | Findings folded into `docs/CRITICAL_REVIEW.md` |
 | [`prototype/`](prototype/) | Four feasibility spikes with their data, tests and results | Re-run, results recorded |
-| [`m1/`](m1/) | Milestone-1 walking skeleton: gate, ledger, triage, memory, worker. About 3,750 lines of Python, standard library only | 265 tests pass; deployed on the author's always-on machine behind the gate in `m0/air/` |
+| [`m1/`](m1/) | Milestone-1 walking skeleton: gate, ledger, triage, memory, worker. About 3,750 lines of Python, standard library only | 291 tests pass; deployed on the author's always-on machine behind the gate in `m0/air/` |
 | [`m0/`](m0/) | Preparation for hands-on tests: runbook, triage and review prompts, a read-only host check, a usage guard, instruction drafts for the assistant | Scripts tested; the twelve hands-on tests have not been run |
 | [`m0/air/`](m0/air/) | A worked example of the fixed-verb pattern: a forced-command gate that limits an assistant's SSH key to a fixed list of commands, with a macOS sandbox around relay and around the two commands that start third-party code | In use on the author's machine |
 
@@ -109,7 +109,7 @@ question, and a command outside the allowed list is refused. See [`m1/README.md`
 | Verified | Not verified |
 |---|---|
 | The spikes reproduce from their scripts | A coding agent that may change anything (edit, run tests, open a pull request); so far it only answers in text, from nothing or from a read-only copy of committed files |
-| The skeleton's 265 tests, on Python 3.9 and 3.12 (tests that need the sandbox skip themselves when the suite runs inside it) | Whether retrieval picks the right memory items once there are hundreds |
+| The skeleton's 291 tests, on Python 3.9 and 3.12 (tests that need the sandbox skip themselves when the suite runs inside it) | Whether retrieval picks the right memory items once there are hundreds |
 | The owner's sixteen confirmed items in use: a question asked in English came back in Chinese, as his first rule says, and the lease's record lists the ten global rules that went into the brief | A rule that changes routing or holds a task, on the real host (tests only) |
 | A code change on the real path: a request routed to the write executor; the worker made branch `relay/<task>` whose only parent is the copied commit and whose diff was the one line asked for; the checkout's files, index, HEAD and current branch were unchanged; the report began with what the worker saw | Anything pushed or merged (deliberately the owner's step); a hostile executor (tests with stand-ins only) |
 | A review on the real path: after the branch and a passing check, the Codex CLI read the change inside the sandbox (read-only copy, port 443 only) and answered `approve` with reasons; the result's label became `reviewed` and the review is recorded in the event log | How good the reviews are; a reviewer misled by text inside the diff; a loop that runs longer than two rounds on a real task |

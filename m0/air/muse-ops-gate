@@ -9,7 +9,8 @@ authorized_keys lines:
 The same file also fronts relay (the task ledger): the assistant's key may file and read (submit, digest, status,
 inbox, ack, answer) and pass on something to remember, which stays a proposal until the owner confirms it (remember);
 where relay's config allows it, it may also pass on the owner's own words as his answer to a decision (answer ...
---owner-words) or to a memory proposal (mem-decide), which relay records and limits (never above tier R2);
+--owner-words) or to a memory proposal (mem-decide), which relay records and limits (never above tier R2),
+or as his verdict on a result (feedback <task> accept|redo), where a redo is filed like any other task;
 the worker's key may only lease a task and report on it (worker-next, worker-report), and note that a session relay
 did not start ended in one of its projects (note, with the note's text on standard input). Who is calling comes
 from the key's line above, never from the caller. relay itself runs inside the sandbox with no network at all, read
@@ -61,7 +62,8 @@ DAILY = QUICK + [
 READS = {"log-read": OPS + "/muse-log.md", "requests-read": OPS + "/requests.md"}
 APPENDS = {"log-append": OPS + "/muse-log.md", "request-append": OPS + "/requests.md"}
 FETCH_VERBS = ("captions", "audio")
-RELAY_VERBS = {"muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide"),
+RELAY_VERBS = {"muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide",
+                        "feedback"),
                "worker": ("worker-next", "worker-report", "note")}
 VERBS = ["quick-check", "daily-check"] + sorted(READS) + sorted(APPENDS) + list(FETCH_VERBS) + list(RELAY_VERBS["muse"])
 

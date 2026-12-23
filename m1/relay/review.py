@@ -82,9 +82,19 @@ def _rules(brief: dict) -> str:
     return "\n".join("- %s: %s" % (r.get("title", ""), r.get("body", "")) for r in brief.get("owner_rules") or [])
 
 
+def _request(brief: dict) -> str:
+    """What the owner asked for. For a redo: the first request, then each remark, oldest first."""
+    redo = brief.get("redo")
+    if not redo:
+        return brief.get("owner_words", "")
+    said = [redo.get("first_request", "")] + list(redo.get("earlier_remarks") or []) + [brief.get("owner_words", "")]
+    return ("This is a redo. The owner's first request, then what he said about each result, oldest first; the last "
+            "remark matters most:\n" + "\n".join("%d. %s" % (n, s) for n, s in enumerate(said, 1)))
+
+
 def request_text(brief: dict, observed: str, account: str, diff: str) -> str:
     cut = "" if len(diff) <= MAX_DIFF else "\n[diff cut at %d characters; read the files for the rest]" % MAX_DIFF
-    return (ASK + _block("owner request", brief.get("owner_words", ""))
+    return (ASK + _block("owner request", _request(brief))
             + _block("owner rules", _rules(brief) or "(none)")
             + _block("observed by the worker", observed) + _block("the executor's own account, not checked", account)
             + _block("diff", diff[:MAX_DIFF] + cut))
@@ -93,7 +103,7 @@ def request_text(brief: dict, observed: str, account: str, diff: str) -> str:
 def answer_request_text(brief: dict, answer: str, has_files: bool) -> str:
     folder = ("a read-only copy of the project's last commit (tracked text files only; RELAY_VIEW.txt, if present, "
               "lists what was left out)" if has_files else "empty: this worker has no folder for the project")
-    return (ASK_ANSWER + _block("your folder", folder) + _block("owner request", brief.get("owner_words", ""))
+    return (ASK_ANSWER + _block("your folder", folder) + _block("owner request", _request(brief))
             + _block("owner rules", _rules(brief) or "(none)")
             + _block("the answer, not checked", answer))
 

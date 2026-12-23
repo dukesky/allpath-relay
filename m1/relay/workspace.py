@@ -136,6 +136,25 @@ def resolve_base(repo: str):
     return out if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", out) else None
 
 
+def continue_from(repo: str, base: str, task_ids: list):
+    """Where a redo starts: (base, parent, branch) for the newest earlier attempt whose branch is still here, or
+    (base, base, None) if there is none. parent is that branch's tip, so the redo builds on what the owner read; base
+    becomes the commit both share, so checks, review and report still cover the whole change. Once the branch has
+    been merged into HEAD, both are HEAD."""
+    for tid in task_ids or []:
+        branch = branch_name(tid)
+        if not branch:
+            continue
+        try:
+            tip = _git(repo, ["rev-parse", "--verify", "--quiet", "refs/heads/%s^{commit}" % branch], _git_env())
+            tip = tip.decode().strip()
+            shared = _git(repo, ["merge-base", base, tip], _git_env()).decode().strip()
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            continue
+        return (base, base, branch) if shared == tip else (shared, tip, branch)
+    return base, base, None
+
+
 def _blob_sha(data: bytes, like: str) -> str:
     algo = hashlib.sha256 if len(like) == 64 else hashlib.sha1
     return algo(b"blob %d\0" % len(data) + data).hexdigest()
@@ -276,15 +295,15 @@ def _shortstat(repo: str, base: str, commit: str, env: dict) -> str:
 
 
 def make_branch(repo: str, base: str, branch: str, changes: dict, files: dict, rundir: pathlib.Path,
-                message: str) -> dict:
-    """Writes the changes as one commit whose parent is base and creates branch pointing at it.
+                message: str, parent=None) -> dict:
+    """Writes the changes as one commit whose parent is base (or parent, for a redo) and creates branch pointing at it.
 
-    Uses a temporary index inside rundir that starts from base, so every committed item left out of the copy
+    Uses a temporary index inside rundir that starts from the parent, so every committed item left out of the copy
     is carried over unchanged. Only plumbing commands are used, with hooks, fsmonitor and signing switched off
     and no content filters; the branch is created only if it does not exist yet. Returns {"commit", "shortstat"}.
     """
     env = dict(_git_env(), GIT_INDEX_FILE=str(rundir / "relay-index"))
-    commit = _commit(repo, base, changes, files, rundir, message, env)
+    commit = _commit(repo, parent or base, changes, files, rundir, message, env)
     _git(repo, ["update-ref", "-m", "relay: new branch", "refs/heads/" + branch, commit, ""], env)
     return {"commit": commit, "shortstat": _shortstat(repo, base, commit, env)}
 
@@ -538,6 +557,8 @@ def observed_block(facts: dict) -> str:
     lines = [OBSERVED_HEADER, "project: %s" % facts.get("project")]
     if facts.get("base"):
         lines.append("base: %s" % facts["base"][:7])
+    if facts.get("continues"):
+        lines.append("continues: %s" % facts["continues"])
     ch = facts.get("changes")
     if ch and not (ch["modified"] or ch["added"] or ch["deleted"]):
         lines.append("files: no files changed")
