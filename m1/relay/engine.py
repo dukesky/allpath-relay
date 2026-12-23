@@ -90,6 +90,13 @@ def validate(cfg: dict) -> list:
     for name, meta in cfg.get("principals", {}).items():
         if not isinstance(meta.get("copy_results", False), bool):
             problems.append("principal %s: copy_results must be true or false" % name)
+        rep = meta.get("reports_to_owner")
+        if rep is not None:
+            quiet = rep.get("quiet_hours", []) if isinstance(rep, dict) else None
+            if quiet is None or quiet != [] and not (
+                    isinstance(quiet, list) and len(quiet) == 2 and quiet[0] != quiet[1]
+                    and all(type(h) is int and 0 <= h <= 23 for h in quiet)):
+                problems.append("principal %s: reports_to_owner.quiet_hours must be two different hours, 0-23" % name)
     if cfg.get("default_executor") not in execs:
         problems.append("default_executor must name an executor")
     for where, holder in [("kind_executors", cfg)] + [("project %s: kind_executors" % pid, p)
@@ -716,6 +723,48 @@ def status(ctx, principal: str, tid: str) -> dict:
     if principal != "owner" and t["principal"] != principal and t["project"] not in visible:
         raise Refused("no such task")
     return dict(_public(t), summary_quoted=t["result_summary"])
+
+
+def quiet_until(cfg: dict, principal: str):
+    """The hour (host's local time) at which this principal may next bring the owner news, or None if it may now."""
+    quiet = (cfg["principals"].get(principal, {}).get("reports_to_owner") or {}).get("quiet_hours")
+    if not quiet:
+        return None
+    start, end = quiet
+    hour = time.localtime(store.now()).tm_hour
+    inside = start <= hour < end if start < end else hour >= start or hour < end
+    return end if inside else None
+
+
+def read_inbox(ctx, principal: str) -> dict:
+    """What the gate returns for `inbox`. For a principal that reports to the owner (D47), messages are held back in
+    the quiet hours, so nothing can use them up overnight, and each delivery says what is owed for it."""
+    messages = inbox(ctx, principal)
+    if not ctx.cfg["principals"].get(principal, {}).get("reports_to_owner"):
+        return {"messages": messages}
+    until = quiet_until(ctx.cfg, principal)
+    if until is not None and messages:
+        return {"messages": [], "held": len(messages),
+                "note": "quiet hours: held until %02d:00, nothing to do now" % until}
+    out = {"messages": messages}
+    if messages:
+        out["note"] = ("the owner has not been told about these. Send him each one in your main chat first; only then "
+                       "run: ack <message ids> --told-owner")
+    return out
+
+
+def read_ack(ctx, principal: str, ids: list, told_owner: bool = False) -> int:
+    """`ack` through the gate. A principal that reports to the owner must state that he was told (D47)."""
+    if ctx.cfg["principals"].get(principal, {}).get("reports_to_owner"):
+        until = quiet_until(ctx.cfg, principal)
+        if until is not None:
+            raise Refused("quiet hours: messages stay unread until %02d:00" % until)
+        if not told_owner:
+            raise Refused("not marked as read: first tell the owner in your main chat, then ack with --told-owner")
+    n = ack(ctx, principal, ids)
+    if n and told_owner:
+        store.event(ctx.conn, None, "told_owner", principal, messages=[str(i)[:40] for i in ids][:50], count=n)
+    return n
 
 
 def inbox(ctx, principal: str) -> list:

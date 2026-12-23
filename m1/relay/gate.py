@@ -46,6 +46,7 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         sub.add_parser("inbox", add_help=False)
         s = sub.add_parser("ack", add_help=False)
         s.add_argument("ids", nargs="+")
+        s.add_argument("--told-owner", action="store_true")
         s = sub.add_parser("answer", add_help=False)
         s.add_argument("question_id")
         s.add_argument("value")
@@ -111,9 +112,9 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
         elif args.cmd == "status":
             res = engine.status(ctx, principal, args.task_id)
         elif args.cmd == "inbox":
-            res = {"messages": engine.inbox(ctx, principal)}
+            res = engine.read_inbox(ctx, principal)
         elif args.cmd == "ack":
-            res = {"acked": engine.ack(ctx, principal, args.ids)}
+            res = {"acked": engine.read_ack(ctx, principal, args.ids, args.told_owner)}
         elif args.cmd == "answer":
             res = engine.answer(ctx, principal, args.question_id, args.value, args.owner_words)
         elif args.cmd == "mem-decide":
