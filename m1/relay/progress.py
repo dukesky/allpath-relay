@@ -9,9 +9,11 @@ that and the previous card into a new card. Only the card leaves this machine fo
   "progress": {"argv": ["claude", "-p", ...no tools...], "timeout_seconds": 300,
                "quiet_minutes": 15,        # a session counts as paused after this long
                "max_wait_hours": 3,        # ... or is read anyway when the last card is this old
-               "min_minutes": 60}          # at least this long between two tries for one project
+               "min_minutes": 60,          # at least this long between two tries for one project
+               "max_per_day": 8}           # tries in 24 hours over all projects, so cards leave runs for tasks
+               "work_patterns": [],        # what matches one of these (his employer, say) is not read and not kept
 
-Each card counts as one run against the worker's daily limit. The redaction is a list of patterns: it catches the
+Each card also counts as one run against the worker's daily limit. The project tried longest ago goes first. The redaction is a list of patterns: it catches the
 usual shapes and is no guarantee.
 """
 from __future__ import annotations
@@ -31,6 +33,7 @@ CAP, ENTRY_CAP, SUMMARY_CAP = 60000, 3000, 12000
 LOOK_BACK = 14 * 86400
 
 SECRETS = [
+    re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@\"']*:[^\s\"']+@(?=[\w\[])", re.I),  # scheme://user:password@host
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
     re.compile(r"(?i)\b(?:password|passwd|passphrase|pwd|token|secret|api[ _-]?key|access[ _-]?key|client[ _-]?secret)"
                r"s?\b\s*(?:[:=]|\bis\b)\s*[\"']?[^\s\"']{4,}"),
@@ -62,6 +65,10 @@ money or employer, or about other people, even if it was mentioned.
 """
 
 
+def matches(text: str, patterns) -> bool:
+    return any(re.search(p, text, re.I) for p in patterns)
+
+
 def redact(text: str) -> str:
     for p in SECRETS:
         text = p.sub("[removed]", text)
@@ -86,8 +93,10 @@ def _when(entry: dict) -> float:
 
 
 def _files(folder) -> list:
+    """The session files of a project and of its worktrees, whose folders are named <folder>--<worktree>."""
+    folder = pathlib.Path(folder)
     try:
-        return sorted(pathlib.Path(folder).glob("*.jsonl"))
+        return sorted(folder.glob("*.jsonl")) + sorted(folder.parent.glob(folder.name + "--*/*.jsonl"))
     except OSError:
         return []
 
@@ -96,7 +105,7 @@ def newest_change(folder) -> float:
     return max([f.stat().st_mtime for f in _files(folder)] or [0.0])
 
 
-def gather(folder, since: float, now: float, cap: int = CAP) -> tuple:
+def gather(folder, since: float, now: float, cap: int = CAP, work=()) -> tuple:
     """(text, time of the newest entry): what was said after `since`, redacted, the newest kept when over cap.
     The newest summary a session made of itself is included, since it stands for the part that was cut."""
     said, summary = [], None
@@ -113,7 +122,7 @@ def gather(folder, since: float, now: float, cap: int = CAP) -> tuple:
                 if not isinstance(e, dict):
                     continue
                 ts, text = _when(e), _said(e)
-                if not text or ts <= floor:
+                if not text or ts <= floor or matches(text, work):
                     continue
                 if e.get("isCompactSummary"):
                     if not summary or ts > summary[0]:
@@ -144,7 +153,7 @@ def sessions_dir(repo: str) -> str:
                         re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(repo)))
 
 
-def parse(answer: str):
+def parse(answer: str, work=()):
     """The card in the model's answer, cleaned, or None."""
     a, b = (answer or "").find("{"), (answer or "").rfind("}")
     if a < 0 or b < a:
@@ -153,10 +162,13 @@ def parse(answer: str):
         card = engine.clean_card(json.loads(answer[a:b + 1]))
     except (ValueError, engine.Refused):
         return None
-    return {k: redact(v) if isinstance(v, str) else [redact(x) for x in v] for k, v in card.items()}
+    if matches(card["goal"], work):
+        return None
+    return {k: redact(v) if isinstance(v, str) else [redact(x) for x in v if not matches(x, work)]
+            for k, v in card.items()}
 
 
-def _write(argv: list, timeout: int, text: str):
+def _write(argv: list, timeout: int, text: str, work=()):
     rundir = pathlib.Path(tempfile.mkdtemp(prefix="relay-card-"))  # private to this user, and gone afterwards
     saved = {k: os.environ.pop(k) for k in engine.SECRET_ENV if k in os.environ}
     try:
@@ -164,7 +176,7 @@ def _write(argv: list, timeout: int, text: str):
         (rundir / "brief.json").write_text(text, encoding="utf8")
         runner.run(str(rundir), timeout, argv, rundir / "work")
         ok, answer, _ = engine.read_run(str(rundir)) or (False, "", None)
-        return parse(answer) if ok else None
+        return parse(answer, work) if ok else None
     finally:
         os.environ.update(saved)
         shutil.rmtree(str(rundir), ignore_errors=True)
@@ -183,7 +195,12 @@ def update(cfg: dict, call, now=None, folder_for=None, allow=lambda: True):
     except (OSError, ValueError):
         state = {}
     quiet, wait = float(spec.get("quiet_minutes", 15)) * 60, float(spec.get("max_wait_hours", 3)) * 3600
-    for pid, meta in sorted((cfg.get("projects") or {}).items()):
+    work = spec.get("work_patterns") or []
+    tries = [t for t in state.get("_tries") or [] if now - t < 86400]
+    if len(tries) >= float(spec.get("max_per_day", 8)):
+        return None
+    order = lambda kv: (float((state.get(kv[0]) or {}).get("at", 0)), kv[0])  # noqa: E731
+    for pid, meta in sorted((cfg.get("projects") or {}).items(), key=order):
         if meta.get("progress") is not True or not meta.get("repo"):
             continue
         old = state.get(pid) or {}
@@ -194,7 +211,7 @@ def update(cfg: dict, call, now=None, folder_for=None, allow=lambda: True):
         changed = newest_change(folder)
         if changed <= float(old.get("changed", 0)) or (now - changed < quiet and not (last and now - last > wait)):
             continue
-        text, newest = gather(folder, float(old.get("seen", 0)), now)
+        text, newest = gather(folder, float(old.get("seen", 0)), now, work=work)
         entry = dict(old, at=now)
         did = None
         if not text:
@@ -203,8 +220,9 @@ def update(cfg: dict, call, now=None, folder_for=None, allow=lambda: True):
             return None
         else:
             did = {"did": "card-failed", "project": pid}
+            state["_tries"] = tries + [now]
             card = _write(list(spec["argv"]), int(spec.get("timeout_seconds", 300)), "%s\nPrevious card:\n%s\n\nSaid since:\n%s"
-                          % (ASK, json.dumps(old.get("card") or {}, ensure_ascii=False), text))
+                          % (ASK, json.dumps(old.get("card") or {}, ensure_ascii=False), text), work)
             if card:
                 rep = call(["card", "--project", pid, "--source", "claude-code"], json.dumps(card, ensure_ascii=False))
                 if rep.get("ok"):

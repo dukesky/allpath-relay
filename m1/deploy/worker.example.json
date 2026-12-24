@@ -126,6 +126,8 @@
     "timeout_seconds": 300,
     "quiet_minutes": 15,
     "max_wait_hours": 3,
-    "min_minutes": 60
+    "min_minutes": 60,
+    "max_per_day": 8,
+    "work_patterns": []
   }
 }

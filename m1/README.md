@@ -124,13 +124,14 @@ cd m1 && python3 -m unittest discover -s tests      # 231 tests
 
 | Part | State |
 |---|---|
-| Gate, ledger, routing, rules, digest, worker pull | Implemented; 330 tests pass on Python 3.12 and 3.9 |
+| Gate, ledger, routing, rules, digest, worker pull | Implemented; 345 tests pass on Python 3.12 and 3.9 |
 | The same over real SSH with a forced-command key | Done on the author's two machines |
 | Muse actually calling it | Done: it files, reads the digest, and a repeat delivery makes no second task |
 | Starting Claude Code from the worker | Done. Read-only: no tools, or `Read,Grep,Glob` inside a copy of committed files. Write mode: `Read,Grep,Glob,Edit,Write` in the copy, no shell; what changed becomes the local branch `relay/<task id>` |
 | Running or testing changed code | A project's `check` command runs against the new commit inside the macOS sandbox (`relay/confine.py`): clean copy, no network, nothing readable or writable outside it, never unconfined. Used for this repository only so far |
 | Work the owner starts himself | Done: `deploy/claude-session-hook.py`, registered as a `SessionEnd` hook in the worker machine's user settings, sends `note` (project, session id, no text by default) when a session ends inside a configured project; the digest lists them under `elsewhere` |
-| Where a project stands (D49) | Done, on for two projects: `relay/progress.py`. A project with `"progress": true` in the worker's config has its Claude Code transcripts read when they go quiet (what was said only, patterns for secrets blanked); a model with no tools writes a card (goal, done, decided, waiting on the owner, next). `progress <project>` returns it with what relay did since; it is in every brief and, in short, in the digest |
+| Where a project stands (D49) | Done, on for all of the author's own projects: `relay/progress.py`. A project with `"progress": true` in the worker's config has its Claude Code transcripts read when they go quiet (what was said only, patterns for secrets blanked); a model with no tools writes a card (goal, done, decided, waiting on the owner, next). `progress <project>` returns it with what relay did since; it is in every brief and, in short, in the digest |
+| What lasts about a project (D52) | Done: `tools/import_history.py` reads all of a project's sessions once, worktrees included, and distils a few facts and decisions, written to a file to be read before `--apply`. `progress <project>` returns them as `memory_quoted`. A project with `"private_memory": true` gives the assistant only a count |
 | An executor that needs the owner (D50) | Done: `relay/ask.py`. It stops with a question, options, a recommendation and background; the task waits; `answer <question> <number or other> --owner-words "…"` sends it on. At most two questions a task; an answer grants nothing; a write task's changes are dropped when it asks |
 | Importing an agent's own memory | `tools/import_agent_memory.py` turns Claude Code's memory files into proposals, with a hold-back screen; nothing has been imported |
 | Starting Codex from the worker as an executor | For research: inside the sandbox (`confine` and `output_file` on a read-only executor), port 443 only, with its web search; the brief on standard input, the answer read from a file. Research answers are not cross-reviewed |

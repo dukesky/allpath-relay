@@ -112,6 +112,11 @@ class ReadTests(tr.Base):
         self.assertIn("NEWEST", progress.gather(self.dir, 0, self.now, cap=300)[0])
         self.assertLessEqual(len(progress.gather(self.dir, 0, self.now, cap=300)[0]), 300)
 
+    def test_a_password_inside_an_address_is_blanked(self):
+        got = progress.redact("use postgresql://postgres.ab:" + "Xy7pass!word" + "@db.example.com:5432/x and https://a.com/b:c")
+        self.assertNotIn("Xy7pass", got)
+        self.assertIn("https://a.com/b:c", got)
+
     def test_secrets_are_blanked(self):
         for text, secret in (("key " + FAKE_SECRET, FAKE_SECRET), ("password: hunter22x", "hunter22x"),
                              ("密码是 hunter22x", "hunter22x"), ("mail a.b@example.com", "a.b@example.com"),
@@ -176,6 +181,34 @@ class UpdateTests(ReadTests):
         self.write(line("user", "add a flag", self.now - 3700))
         self.assertIsNone(self.run_it(allow=lambda: False))
         self.assertEqual(self.sent, [])
+
+    def test_cards_have_their_own_daily_limit_and_the_longest_waiting_project_goes_first(self):
+        self.write(line("user", "add a flag", self.now - 3700))
+        cfg = self.cfg()
+        cfg["projects"]["kvlab"]["progress"] = True
+        cfg["progress"]["max_per_day"] = 2
+        (self.state / "progress.json").write_text(json.dumps({"kvlab": {"at": self.now - 90000},
+                                                              "sidecar": {"at": self.now - 99000}}))
+        self.assertEqual(self.run_it(cfg)["project"], "sidecar")
+        self.assertEqual(self.run_it(cfg)["project"], "kvlab")
+        self.write(line("user", "more", self.now + 7000), age=-7000)
+        self.assertIsNone(self.run_it(cfg, now=self.now + 9000))
+        self.assertEqual(self.run_it(cfg, now=self.now + 90000)["did"], "card")
+
+    def test_sessions_in_the_projects_worktrees_count(self):
+        tree = self.dir.parent / (self.dir.name + "--claude-worktrees-x")
+        tree.mkdir()
+        self.addCleanup(__import__("shutil").rmtree, str(tree))
+        (tree / "a.jsonl").write_text(line("user", "said in a worktree", self.now - 3700) + "\n")
+        self.assertIn("said in a worktree", progress.gather(self.dir, 0, self.now)[0])
+
+    def test_what_matches_the_work_patterns_is_neither_read_nor_kept(self):
+        self.write(line("user", "add a flag", self.now - 3700), line("user", "ACME ranking plan", self.now - 3600))
+        cfg = self.cfg(json.dumps(dict(CARD, done=["parser written", "acme review"])))
+        cfg["progress"]["work_patterns"] = ["acme"]
+        self.assertEqual(self.run_it(cfg)["did"], "card")
+        self.assertNotIn("ACME", self.brief.read_text())
+        self.assertEqual(json.loads(self.sent[0][1])["done"], ["parser written"])
 
     def test_the_previous_card_is_given_and_a_secret_in_the_answer_is_blanked(self):
         self.write(line("user", "add a flag", self.now - 3700))
