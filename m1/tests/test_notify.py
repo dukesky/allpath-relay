@@ -357,6 +357,44 @@ class Restricted(Base):
         self.assertNotIn("reply_markup", card)  # confirming something unseen is not offered
 
 
+class Choice(Base):
+    """D50: a question an executor stopped to ask."""
+
+    def ask(self, text, approve=False):
+        t = engine.submit(self.ctx, "owner", text)
+        if approve:
+            q = self.ctx.conn.execute("SELECT id FROM questions WHERE state='open'").fetchone()["id"]
+            engine.answer(self.ctx, "owner", q, "approve")
+        engine.ask_owner(self.ctx, engine._task(self.ctx, t["task_id"]), "worker:test", json.dumps({
+            "summary": "s", "decision": {"question": "Which QNAME?", "context": "CONTEXT-1", "recommend": "OPT-B",
+                                         "options": [{"name": "OPT-A", "means": "m1"}, {"name": "OPT-B", "means": "m2"}]}}))
+        self.pair()
+        self.n.outbound()
+        return t["task_id"]
+
+    def test_it_is_shown_with_its_background_and_answered_by_a_button(self):
+        tid = self.ask("fix the sidecar flag parsing")
+        card = [s for s in self.tg.sent if "Which QNAME" in s["text"]][0]
+        self.assertIn("CONTEXT-1", card["text"])
+        self.assertEqual([b["text"] for b in buttons(card)], ["OPT-A", "OPT-B"])
+        self.tg.push_press(card, buttons(card)[1]["callback_data"])
+        self.n.inbound(0)
+        self.assertEqual(engine.choices(self.ctx, [tid])[0]["answer"], "OPT-B")
+
+    def test_in_a_restricted_project_none_of_it_leaves(self):
+        self.ask("update the home ledger numbers", approve=True)
+        self.tg.push_text("/digest")
+        self.n.inbound(0)
+        sent = json.dumps(self.tg.sent, ensure_ascii=False)
+        for secret in ("QNAME", "CONTEXT-1", "OPT-A"):
+            self.assertNotIn(secret, sent)
+
+    def test_the_record_of_a_choice_the_assistant_passed_on_reads_properly(self):
+        text = self.n.render_relayed({"kind": "relayed_decision", "relayed_by": "muse", "answer": "OPT-B",
+                                      "task_id": "t-1", "project": "sidecar", "owner_words": "第二个"})
+        self.assertIn("转达了你对任务 t-1 的选择：OPT-B", text)
+
+
 ZH = {"approve": "批准", "reject": "拒绝"}
 
 

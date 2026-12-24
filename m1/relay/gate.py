@@ -19,8 +19,8 @@ from . import engine
 
 ALLOWED = {
     "muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide",
-             "feedback"),
-    "worker": ("worker-next", "worker-report", "note"),
+             "feedback", "progress"),
+    "worker": ("worker-next", "worker-report", "note", "card"),
 }
 MAX_LINE = 6000
 
@@ -42,6 +42,8 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--kind")
         sub.add_parser("digest", add_help=False)
         sub.add_parser("projects", add_help=False)
+        s = sub.add_parser("progress", add_help=False)
+        s.add_argument("project")
         s = sub.add_parser("status", add_help=False)
         s.add_argument("task_id")
         sub.add_parser("inbox", add_help=False)
@@ -77,6 +79,10 @@ def _parser(principal: str) -> argparse.ArgumentParser:
         s.add_argument("--session")
         s.add_argument("--reviewed-by")
         s.add_argument("--verdict")
+    if "card" in allowed:
+        s = sub.add_parser("card", add_help=False)
+        s.add_argument("--project", required=True)
+        s.add_argument("--source", required=True)
     if "note" in allowed:
         s = sub.add_parser("note", add_help=False)
         s.add_argument("--project", required=True)
@@ -115,6 +121,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = engine.digest(ctx, principal)
         elif args.cmd == "projects":
             res = engine.projects(ctx, principal)
+        elif args.cmd == "progress":
+            res = engine.progress(ctx, principal, args.project)
         elif args.cmd == "status":
             res = engine.status(ctx, principal, args.task_id)
         elif args.cmd == "inbox":
@@ -135,6 +143,8 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
             res = engine.worker_report(ctx, principal, args.task, args.lease, args.status,
                                        stdin_text[: engine.MAX_SUMMARY * 4], args.session,
                                        args.reviewed_by, args.verdict)
+        elif args.cmd == "card":
+            res = engine.put_card(ctx, principal, args.project, args.source, stdin_text[:engine.MAX_CARD * 4])
         elif args.cmd == "note":
             res = engine.note(ctx, principal, args.project, args.source, args.session,
                               stdin_text[: engine.MAX_NOTE * 4])
@@ -147,7 +157,7 @@ def handle(principal: str, config: str, original: str, stdin_text: str = "") -> 
     return dict(ok=True, **res) if isinstance(res, dict) else {"ok": True, "result": res}
 
 
-STDIN_VERBS = ("worker-report", "note")
+STDIN_VERBS = ("worker-report", "note", "card")
 
 
 def _wants_stdin(original: str) -> bool:

@@ -63,8 +63,8 @@ READS = {"log-read": OPS + "/muse-log.md", "requests-read": OPS + "/requests.md"
 APPENDS = {"log-append": OPS + "/muse-log.md", "request-append": OPS + "/requests.md"}
 FETCH_VERBS = ("captions", "audio")
 RELAY_VERBS = {"muse": ("submit", "digest", "projects", "status", "inbox", "ack", "answer", "remember", "mem-decide",
-                        "feedback"),
-               "worker": ("worker-next", "worker-report", "note")}
+                        "feedback", "progress"),
+               "worker": ("worker-next", "worker-report", "note", "card")}
 VERBS = ["quick-check", "daily-check"] + sorted(READS) + sorted(APPENDS) + list(FETCH_VERBS) + list(RELAY_VERBS["muse"])
 
 # ---- fetch verbs ---------------------------------------------------------------------------------------------

@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS events (
   actor TEXT NOT NULL, data TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS questions (
   id TEXT PRIMARY KEY, task_id TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, options TEXT NOT NULL,
-  state TEXT NOT NULL DEFAULT 'open', answer TEXT, answered_by TEXT, created_at REAL NOT NULL, answered_at REAL);
+  state TEXT NOT NULL DEFAULT 'open', answer TEXT, answered_by TEXT, created_at REAL NOT NULL, answered_at REAL,
+  detail TEXT, words TEXT);
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, audience TEXT NOT NULL, task_id TEXT, kind TEXT NOT NULL, body TEXT NOT NULL,
   created_at REAL NOT NULL, acked_at REAL);
@@ -39,13 +40,16 @@ CREATE TABLE IF NOT EXISTS mem_items (
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY, principal TEXT NOT NULL, project TEXT NOT NULL, source TEXT NOT NULL, session TEXT,
   text TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(source, session));
+CREATE TABLE IF NOT EXISTS cards (
+  project TEXT PRIMARY KEY, source TEXT NOT NULL, body TEXT NOT NULL, updated_at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_by_time ON notes(updated_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS mem_fts USING fts5(id UNINDEXED, seg);
 """
 
 # Columns added after a ledger may already exist: CREATE TABLE IF NOT EXISTS leaves an old table as it is, so
 # connect() adds each missing one in place. Only nullable columns with no default, so old rows stay as they were.
-ADDED_COLUMNS = (("tasks", "kind", "TEXT"), ("tasks", "redo_of", "TEXT"), ("tasks", "verdict", "TEXT"))
+ADDED_COLUMNS = (("tasks", "kind", "TEXT"), ("tasks", "redo_of", "TEXT"), ("tasks", "verdict", "TEXT"),
+                 ("questions", "detail", "TEXT"), ("questions", "words", "TEXT"))
 
 GENESIS = "0" * 64
 
@@ -66,7 +70,7 @@ def migrate(conn) -> list:
     added = []
     for table, column, decl in ADDED_COLUMNS:
         have = {r["name"] for r in conn.execute("PRAGMA table_info(%s)" % table)}
-        if column in have:
+        if not have or column in have:  # no such table here, or nothing to add
             continue
         try:
             conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, decl))

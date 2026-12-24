@@ -19,10 +19,11 @@ def main(argv=None) -> int:
     s.add_argument("--kind", help="change, question or research; picks the executor named in kind_executors")
     sub.add_parser("digest")
     sub.add_parser("projects")
+    s = sub.add_parser("progress", help="where a project stands"); s.add_argument("project")
     s = sub.add_parser("status"); s.add_argument("task_id")
     sub.add_parser("inbox")
     s = sub.add_parser("ack"); s.add_argument("ids", nargs="+")
-    s = sub.add_parser("answer"); s.add_argument("question_id"); s.add_argument("value")
+    s = sub.add_parser("answer"); s.add_argument("question_id"); s.add_argument("value"); s.add_argument("--text")
     s = sub.add_parser("feedback", help="accept a result, or say what is wrong and start another round")
     s.add_argument("task_id"); s.add_argument("verdict", choices=("accept", "redo")); s.add_argument("--text")
     sub.add_parser("tick")
@@ -53,6 +54,8 @@ def main(argv=None) -> int:
             out = engine.digest(ctx, me)
         elif a.cmd == "projects":
             out = engine.projects(ctx, me)
+        elif a.cmd == "progress":
+            out = engine.progress(ctx, me, a.project)
         elif a.cmd == "status":
             out = engine.status(ctx, me, a.task_id)
         elif a.cmd == "inbox":
@@ -60,7 +63,7 @@ def main(argv=None) -> int:
         elif a.cmd == "ack":
             out = {"acked": engine.ack(ctx, me, a.ids)}
         elif a.cmd == "answer":
-            out = engine.answer(ctx, me, a.question_id, a.value)
+            out = engine.answer(ctx, me, a.question_id, a.value, a.text)
         elif a.cmd == "feedback":
             out = engine.feedback(ctx, me, a.task_id, a.verdict, a.text)
         elif a.cmd == "tick":

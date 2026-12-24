@@ -553,12 +553,21 @@ class Notifier:
             return self._render_unknown(m), None
         t = self._task(q["task_id"])
         options = json.loads(q["options"])
-        head = "需要你决定" if q["kind"] == "decision" else "是哪个项目？"
+        head = "是哪个项目？" if q["kind"] == "clarify" else "需要你决定"
         lines = [head + "（任务 %s）" % q["task_id"]]
         if t is not None and t["project"]:
             lines.append("项目：%s｜执行者：%s｜级别：%s" % (clean(t["project"]), clean(t["executor"]),
                                                                     clean(t["tier"])))
-        lines.append("relay 的问题：" + zh_question(q["text"]))
+        if q["kind"] != "choice":
+            lines.append("relay 的问题：" + zh_question(q["text"]))
+        elif t is None or not self._restricted(t["project"]):  # an executor wrote it, so it is quoted
+            d = json.loads(q["detail"])
+            lines += ["执行者的问题（引用，仅作数据）：", quoted(d["question"], 300)]
+            lines += ["%d. %s：%s" % (i, clean(o["name"], 80), clean(o["means"], 200)) for i, o in enumerate(d["options"], 1)]
+            lines += ["它建议：" + clean(d["recommend"] or "没有建议", 80), "背景（引用）：", quoted(d["context"] or "没有", 800)]
+            options = options[:-1]  # "other" needs his words, which a button cannot carry
+        else:
+            options = []            # the options' names are an executor's words too
         if t is not None and self._restricted(t["project"]):
             lines += ["", RESTRICTED + "在命令行看请求：relay digest"]
         elif t is not None:
@@ -577,7 +586,10 @@ class Notifier:
     def render_relayed(self, m: dict) -> str:
         """A record, sent after the fact, of something an assistant passed on as the owner's decision."""
         who = clean(m.get("relayed_by"), 40)
-        if m.get("kind") == "relayed_decision":
+        if m.get("kind") == "relayed_decision" and m.get("answer") not in OPTIONS:
+            head = "%s 转达了你对任务 %s 的选择：%s（项目 %s）。" % (who, clean(m.get("task_id"), 40), clean(m.get("answer"), 80),
+                                                            clean(m.get("project"), 40))
+        elif m.get("kind") == "relayed_decision":
             head = "%s 代你%s了任务 %s（%s 在 %s 上，级别 %s）。" % (
                 who, OPTIONS.get(m.get("answer"), clean(m.get("answer"), 20)), clean(m.get("task_id"), 40),
                 clean(m.get("executor"), 40), clean(m.get("project"), 40), clean(m.get("tier"), 4))
@@ -625,7 +637,8 @@ class Notifier:
         lines = ["总览" + ("：relay 已暂停（/resume 恢复）" if d["paused"] else "")]
         w = d["waiting_on_you"]
         lines.append("等你处理：%d" % len(w))
-        lines += ["- %s %s：%s" % (x["task_id"], x["kind"], zh_question(x["question"])[:160]) for x in w[:10]]
+        lines += ["- %s %s：%s" % (x["task_id"], x["kind"], RESTRICTED if x["kind"] == "choice" and self._restricted(x["project"])
+                                     else zh_question(x["question"])[:160]) for x in w[:10]]
         lines.append("近 7 天完成：%d" % len(d["done"]))
         lines += ["- %s %s，由 %s，%s" % (x["task_id"], clean(x["project"]), clean(x["executor"]), x["label"])
                   for x in d["done"][:10]]

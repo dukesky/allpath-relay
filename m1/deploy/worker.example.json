@@ -108,5 +108,24 @@
         ]
       }
     }
+  },
+  "progress": {
+    "argv": [
+      "<home>/.local/bin/claude",
+      "-p",
+      "--output-format",
+      "json",
+      "--model",
+      "sonnet",
+      "--restricted",
+      "--tools",
+      "",
+      "--strict-mcp-config",
+      "--no-session-persistence"
+    ],
+    "timeout_seconds": 300,
+    "quiet_minutes": 15,
+    "max_wait_hours": 3,
+    "min_minutes": 60
   }
 }

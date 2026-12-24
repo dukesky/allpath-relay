@@ -28,6 +28,7 @@ worker.json:
 """
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
@@ -84,12 +85,15 @@ def _rules(brief: dict) -> str:
 
 def _request(brief: dict) -> str:
     """What the owner asked for. For a redo: the first request, then each remark, oldest first."""
+    chose = "".join("\nAsked %s he chose %s%s" % (json.dumps(d.get("question_quoted"), ensure_ascii=False), d.get("answer"),
+                                                 ", saying: %s" % d["owner_words"] if d.get("owner_words") else "")
+                    for d in brief.get("decisions") or [])
     redo = brief.get("redo")
     if not redo:
-        return brief.get("owner_words", "")
+        return brief.get("owner_words", "") + chose
     said = [redo.get("first_request", "")] + list(redo.get("earlier_remarks") or []) + [brief.get("owner_words", "")]
     return ("This is a redo. The owner's first request, then what he said about each result, oldest first; the last "
-            "remark matters most:\n" + "\n".join("%d. %s" % (n, s) for n, s in enumerate(said, 1)))
+            "remark matters most:\n" + "\n".join("%d. %s" % (n, s) for n, s in enumerate(said, 1)) + chose)
 
 
 def request_text(brief: dict, observed: str, account: str, diff: str) -> str:
