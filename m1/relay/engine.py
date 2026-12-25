@@ -27,6 +27,9 @@ from .textindex import contains
 TIERS = ["R0", "R1", "R2", "R3"]
 OPEN_STATES = ("captured", "needs_clarify", "waiting_decision", "ready", "leased", "running", "handoff")
 LABELS = ("reported", "reviewed", "verified")  # "verified" is not produced yet
+NO_KIND = ("the task is not filed: say what kind it is. Send the same words again with --kind change (he wants something "
+           "done, fixed or carried on, such as 'go on with the next step'), --kind question (he wants to know something "
+           "about the project) or --kind research (look it up on the web). If his words fit none, ask him")
 KINDS = ("change", "question", "research")  # what the submitter says the task is; picks an executor if configured
 HOMES = ("repo", "chatgpt")  # where a project's work lives: a checkout a worker has, or ChatGPT (no checkout anywhere)
 MAX_TEXT = 4000
@@ -96,6 +99,8 @@ def validate(cfg: dict) -> list:
     for name, meta in cfg.get("principals", {}).items():
         if not isinstance(meta.get("copy_results", False), bool):
             problems.append("principal %s: copy_results must be true or false" % name)
+        if not isinstance(meta.get("must_state_kind", False), bool):
+            problems.append("principal %s: must_state_kind must be true or false" % name)
         rep = meta.get("reports_to_owner")
         if rep is not None:
             quiet = rep.get("quiet_hours", []) if isinstance(rep, dict) else None
@@ -184,6 +189,10 @@ def submit(ctx, principal: str, text: str, project_hint=None, external_id=None, 
         if row:
             conn.execute("COMMIT")
             return dict(_public(row), filed=True, duplicate=True)
+    if (ctx.cfg["principals"][principal].get("must_state_kind") and not kind and not redo_of
+            and not _keyword_executor(ctx.cfg, text)):
+        conn.execute("COMMIT")
+        raise Refused(NO_KIND)
     cap = ctx.cfg["principals"][principal].get("daily_submissions")
     if cap is not None:
         n = conn.execute("SELECT COUNT(*) c FROM submissions WHERE principal=? AND created_at>?",
@@ -216,6 +225,14 @@ def _kind_executor(cfg: dict, project: str, kind):
     return None
 
 
+def _keyword_executor(cfg: dict, text: str):
+    """The executor of the first route with a word in the text, else None."""
+    for r in cfg.get("routes", []):
+        if r.get("executor") in cfg["executors"] and any(contains(text, w) for w in r.get("when_any", [])):
+            return r["executor"]
+    return None
+
+
 def _pick_executor(cfg: dict, text: str, project: str, effect: dict, kind=None):
     """(executor, why). As _first_pick, except that an executor the project excludes gives way to its default.
 
@@ -236,9 +253,9 @@ def _first_pick(cfg: dict, text: str, project: str, effect: dict, kind=None):
     by_kind = _kind_executor(cfg, project, kind)
     if by_kind:
         return by_kind, "kind"
-    for r in cfg.get("routes", []):
-        if r.get("executor") in execs and any(contains(text, w) for w in r.get("when_any", [])):
-            return r["executor"], "keyword"
+    by_word = _keyword_executor(cfg, text)
+    if by_word:
+        return by_word, "keyword"
     return cfg["projects"][project].get("default_executor") or cfg["default_executor"], "default"
 
 

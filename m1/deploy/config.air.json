@@ -8,7 +8,7 @@
   "default_executor": "claude",
   "principals": {
     "owner": {"projects": "*", "max_tier": "R3"},
-    "muse": {"projects": ["scratch", "relay"], "max_tier": "R1", "daily_submissions": 30},
+    "muse": {"projects": ["scratch", "relay"], "max_tier": "R1", "daily_submissions": 30, "must_state_kind": true},
     "worker": {"projects": [], "max_tier": "R0"}
   },
   "projects": {

@@ -175,5 +175,47 @@ class MigrationTests(tr.Base):
         self.assertEqual(self.task("t-old1")["text"], "sidecar: old")
 
 
+class KindRequiredTests(KindBase):
+    """A principal with must_state_kind: "go on with it" said without a kind used to end at the read-only default."""
+
+    def setUp(self):
+        super().setUp()
+        self.configure(lambda cfg: cfg["principals"]["muse"].update(must_state_kind=True))
+
+    def count(self):
+        return self.ctx.conn.execute("SELECT COUNT(*) c FROM tasks").fetchone()["c"]
+
+    def test_a_task_only_the_default_would_catch_is_sent_back_and_not_filed(self):
+        r = self.muse('submit --text "sidecar: 继续做下一步吧" --external-id k1')
+        self.assertFalse(r["ok"])
+        for part in ("not filed", "--kind", "change", "question", "research"):
+            self.assertIn(part, r["error"])
+        self.assertEqual(self.count(), 0)
+        again = self.muse('submit --text "sidecar: 继续做下一步吧" --external-id k1 --kind change')
+        self.assertEqual((again["ok"], again["duplicate"], again["executor"]), (True, False, "codex"))
+
+    def test_words_that_name_an_executor_need_no_kind(self):
+        self.configure(lambda cfg: cfg.update(routes=[{"when_any": ["发布"], "executor": "fake"}]))
+        r = self.muse('submit --text "sidecar: 发布新版本"')
+        self.assertEqual((r["ok"], r["executor"]), (True, "fake"))
+
+    def test_a_repeat_delivery_and_a_redo_are_not_asked_again(self):
+        self.configure(lambda cfg: cfg["principals"]["muse"].pop("must_state_kind"))
+        first = self.muse('submit --text "sidecar: 继续" --external-id k2')
+        self.configure(lambda cfg: cfg["principals"]["muse"].update(must_state_kind=True))
+        again = self.muse('submit --text "sidecar: 继续" --external-id k2')
+        self.assertEqual((again["ok"], again["task_id"]), (True, first["task_id"]))
+        redo = engine.submit(self.ctx, "muse", "再来", "sidecar", "redo:x:0", None, redo_of=first["task_id"])
+        self.assertTrue(redo["filed"])
+
+    def test_the_owner_is_not_asked(self):
+        self.assertTrue(engine.submit(self.ctx, "owner", "sidecar: 继续做")["filed"])
+
+    def test_the_setting_must_be_true_or_false(self):
+        cfg = json.loads(pathlib.Path(self.cfg_path).read_text(encoding="utf8"))
+        cfg["principals"]["muse"]["must_state_kind"] = "yes"
+        self.assertTrue(any("must_state_kind" in p for p in engine.validate(cfg)))
+
+
 if __name__ == "__main__":
     unittest.main()
